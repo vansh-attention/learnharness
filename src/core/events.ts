@@ -6,6 +6,8 @@
  * live-only delivery limitation.
  */
 
+import { currentScopeKey } from "./tenant-scope.ts";
+
 /** The core event vocabulary plus the namespaced plugin extension channel. */
 export interface ServerEvents {
 	/** A native conversation turn began server-side, including sends, wake
@@ -71,14 +73,20 @@ export type ServerEvent<K extends ServerEventType = ServerEventType> = {
 
 export type ServerEventListener = (event: ServerEvent) => void;
 
+/** A listener plus the user it belongs to (hosted mode; undefined locally). */
+interface Subscription {
+	listener: ServerEventListener;
+	scope: string | undefined;
+}
+
 interface LhEventsGlobal {
-	__lhEventBus?: Set<ServerEventListener>;
+	__lhEventBus?: Set<Subscription>;
 }
 
 /** The shared listener set — globalThis-backed so every Next module entry
  *  (and every layer) sees ONE bus. Ephemeral by design: a process restart
  *  drops the listeners with their connections; emitters never queue. */
-function listeners(): Set<ServerEventListener> {
+function listeners(): Set<Subscription> {
 	const g = globalThis as typeof globalThis & LhEventsGlobal;
 	return (g.__lhEventBus ??= new Set());
 }
@@ -87,8 +95,10 @@ function listeners(): Set<ServerEventListener> {
  *  any test cleanup call it; a dropped listener leaks nothing. */
 export function subscribe(listener: ServerEventListener): () => void {
 	const set = listeners();
-	set.add(listener);
-	return () => set.delete(listener);
+	// Hosted mode: a window hears only its own user's events.
+	const subscription: Subscription = { listener, scope: currentScopeKey() };
+	set.add(subscription);
+	return () => set.delete(subscription);
 }
 
 /** Notify every listener. Zero subscribers is a no-op (no window open —
@@ -98,7 +108,11 @@ export function subscribe(listener: ServerEventListener): () => void {
 export function emit<K extends ServerEventType>(type: K, payload: ServerEvents[K]): void {
 	// Snapshot: a listener that unsubscribes (or subscribes) mid-emit must
 	// not mutate the set under iteration.
-	for (const listener of [...listeners()]) {
+	// Hosted mode: delivered only to the emitting user's windows. An event
+	// raised outside any user's scope reaches no hosted window (fail closed).
+	const scope = currentScopeKey();
+	for (const { listener, scope: owner } of [...listeners()]) {
+		if (owner !== scope) continue;
 		try {
 			listener({ type, ...payload } as ServerEvent);
 		} catch (err) {

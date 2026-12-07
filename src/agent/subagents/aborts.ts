@@ -18,13 +18,15 @@
  * (status error "Aborted by learner" + the abort steer); the runner only unwinds.
  */
 
+import { scopedMap } from "../../core/tenant-scope.ts";
+
 interface LhAbortGlobal {
 	__lhJobAborts?: Map<string, AbortController>;
 }
 
 function registry(): Map<string, AbortController> {
 	const g = globalThis as typeof globalThis & LhAbortGlobal;
-	return (g.__lhJobAborts ??= new Map());
+	return (g.__lhJobAborts ??= scopedMap());
 }
 
 /** The runner registers its controller at job start (idempotent overwrite). */

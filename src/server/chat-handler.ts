@@ -47,7 +47,7 @@ import {
 	resolveRoleSpec,
 } from "../core/settings-resolution.ts";
 import { modelsNotConfigured, providerKeyMissing as providerKeyMissingEnvelope, ROLE_SLOT, type ModelSlotName, type ProviderKeyMissing } from "../core/settings.ts";
-import { beginTurn, endTurn, isTurnRunning } from "./turn-liveness.ts";
+import { beginTurn, endTurn, isTurnRunning, turnCapacityRefusal } from "./turn-liveness.ts";
 import { claimPreparingTurn, type TurnPreparation } from "./turn-preparation.ts";
 import { applyParkedDismissal } from "./dismissal-park.ts";
 import { sideConversationEntries } from "../core/side-chat.ts";
@@ -527,6 +527,8 @@ export async function handleChatInput(
 			const submission = questionSubmission ?? problemSubmission!;
 			const work = questionSubmission?.grade ?? problemSubmission?.process;
 			if (work) {
+				const busy = turnCapacityRefusal(chatId);
+				if (busy) return Response.json({ error: busy }, { status: 429 });
 				const claim = claimPreparingTurn(chatId);
 				if (!claim) return Response.json({ error: "A turn is already running for this session" }, { status: 409 });
 				preparation = claim;
@@ -576,6 +578,10 @@ export async function handleChatInput(
 	// One turn per chat, ever. A second request while a turn runs means a
 	// stale/remounted client raced a live one — letting it through would
 	// double-run the teacher and clobber the first turn's persist.
+	if (!preparation) {
+		const busy = turnCapacityRefusal(chatId);
+		if (busy) return Response.json({ error: busy }, { status: 429 });
+	}
 	if (!preparation && !beginTurn(chatId)) {
 		console.info(`[chat ${chatId}] turn already in flight — request rejected`);
 		return Response.json({ error: "A turn is already running for this session" }, { status: 409 });

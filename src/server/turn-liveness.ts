@@ -23,6 +23,7 @@
 
 import { emit } from "../core/events.ts";
 import { clearTurnFailure } from "./turn-runs.ts";
+import { scopedMap, tenantScoped, totalSize } from "../core/tenant-scope.ts";
 
 interface TurnOwner {
 	token: object;
@@ -36,16 +37,33 @@ interface LhGlobal {
 
 function registry(): Map<string, number> {
 	const g = globalThis as typeof globalThis & LhGlobal;
-	return (g.__lhTurnRegistry ??= new Map<string, number>());
+	return (g.__lhTurnRegistry ??= scopedMap<number>());
 }
 
 function owners(): Map<string, TurnOwner> {
 	const g = globalThis as typeof globalThis & LhGlobal;
-	return (g.__lhTurnOwners ??= new Map<string, TurnOwner>());
+	return (g.__lhTurnOwners ??= scopedMap<TurnOwner>());
 }
 
 const inFlight = registry();
 const MAX_TURN_MS = 30 * 60_000;
+
+/** Hosted capacity (owner-approved plan, 2026-12-07): lessons running at
+ *  once per signed-in user, and across the whole server. */
+export const HOSTED_TURNS_PER_USER = 2;
+export const HOSTED_TURNS_PER_SERVER = 20;
+
+/** Hosted mode: why a NEW turn for `chatId` may not start now, or null. The
+ *  chat's own running turn is the 409 path (beginTurn), not a capacity
+ *  refusal. Local mode never refuses. */
+export function turnCapacityRefusal(chatId: string): string | null {
+	if (!tenantScoped() || isTurnRunning(chatId)) return null;
+	// isTurnRunning evicts this user's stale entries before counting.
+	const mine = [...inFlight.keys()].filter((id) => isTurnRunning(id)).length;
+	if (mine >= HOSTED_TURNS_PER_USER) return `You already have ${HOSTED_TURNS_PER_USER} lessons running. Wait for one to finish, then try again.`;
+	if (totalSize(inFlight) >= HOSTED_TURNS_PER_SERVER) return "Study is busy right now. Please try again in a minute.";
+	return null;
+}
 
 /**
  * Mark a turn as starting. Returns false if one is already running for the

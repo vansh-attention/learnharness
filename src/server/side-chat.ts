@@ -22,6 +22,7 @@ import { effectiveSettings, stores } from "./stores.ts";
 import { providerKeyPresent } from "./keys.ts";
 import { refreshConnectionCatalog } from "./model-catalog.ts";
 import { awaitCompaction } from "./compaction.ts";
+import { scopedMap } from "../core/tenant-scope.ts";
 
 export type SideStreamEvent =
 	| { type: "thread"; thread: SideChatThread }
@@ -61,7 +62,7 @@ const runKey = (chatId: string, threadId: string) => `${chatId}\u0000${threadId}
 const encoder = new TextEncoder();
 
 export function createSideChatService(deps: SideChatDeps): SideChatService {
-	const runs = new Map<string, SideRun>();
+	const runs = scopedMap<SideRun>(); // per user when hosted
 	const announce = (chatId: string) => emit("side-chats-changed", { chatId });
 
 	function list(chatId: string) {

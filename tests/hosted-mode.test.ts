@@ -176,4 +176,54 @@ describe("hosted mode", () => {
 		`, { OPENAI_API_KEY: "sk-server-shared" }) as { error: string | null };
 		assert.match(result.error ?? "", /refuses to start.*OPENAI_API_KEY/);
 	});
+
+	it("partitions live registries and events by user, failing closed without one", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-"));
+		const result = hosted(dir, `
+			const { scopedMap } = await import(${mod("src", "core", "tenant-scope.ts")});
+			const events = await import(${mod("src", "core", "events.ts")});
+			const alice = tenant.tenantFor(config.SHARED_DATA_ROOT, "alice");
+			const bob = tenant.tenantFor(config.SHARED_DATA_ROOT, "bob");
+			const map = scopedMap();
+			tenant.runAsTenant(alice, () => map.set("chat_1", "alice-run"));
+			const bobGet = tenant.runAsTenant(bob, () => map.get("chat_1") ?? null);
+			const bobKeys = tenant.runAsTenant(bob, () => [...map.keys()]);
+			const aliceKeys = tenant.runAsTenant(alice, () => [...map.keys()]);
+			let noUserThrows = false;
+			try { map.get("chat_1"); } catch { noUserThrows = true; }
+			const heard = { alice: [], bob: [] };
+			tenant.runAsTenant(alice, () => events.subscribe((e) => heard.alice.push(e.chatId)));
+			tenant.runAsTenant(bob, () => events.subscribe((e) => heard.bob.push(e.chatId)));
+			tenant.runAsTenant(alice, () => events.emit("record-changed", { chatId: "a1" }));
+			tenant.runAsTenant(bob, () => events.emit("record-changed", { chatId: "b1" }));
+			events.emit("record-changed", { chatId: "nobody" });
+			console.log(JSON.stringify({ bobGet, bobKeys, aliceKeys, noUserThrows, heard }));
+		`) as { bobGet: unknown; bobKeys: string[]; aliceKeys: string[]; noUserThrows: boolean; heard: { alice: string[]; bob: string[] } };
+		assert.equal(result.bobGet, null, "bob must not see alice's registry entry");
+		assert.deepEqual(result.bobKeys, []);
+		assert.deepEqual(result.aliceKeys, ["chat_1"]);
+		assert.equal(result.noUserThrows, true);
+		assert.deepEqual(result.heard, { alice: ["a1"], bob: ["b1"] }, "each window hears only its own user's events");
+	});
+
+	it("caps running lessons per user, and keeps turns private", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-"));
+		const result = hosted(dir, `
+			const live = await import(${mod("src", "server", "turn-liveness.ts")});
+			const alice = tenant.tenantFor(config.SHARED_DATA_ROOT, "alice");
+			const bob = tenant.tenantFor(config.SHARED_DATA_ROOT, "bob");
+			const a = tenant.runAsTenant(alice, () => {
+				const began = [live.beginTurn("c1"), live.beginTurn("c2")];
+				return { began, third: live.turnCapacityRefusal("c3"), sameChat: live.turnCapacityRefusal("c1") };
+			});
+			const b = tenant.runAsTenant(bob, () => ({ seesAlice: live.isTurnRunning("c1"), refusal: live.turnCapacityRefusal("c1"), began: live.beginTurn("c1") }));
+			console.log(JSON.stringify({ a, b }));
+		`) as { a: { began: boolean[]; third: string | null; sameChat: string | null }; b: { seesAlice: boolean; refusal: string | null; began: boolean } };
+		assert.deepEqual(result.a.began, [true, true]);
+		assert.match(result.a.third ?? "", /2 lessons running/);
+		assert.equal(result.a.sameChat, null, "the chat's own running turn is the 409 path, not capacity");
+		assert.equal(result.b.seesAlice, false, "bob must not see alice's turn");
+		assert.equal(result.b.refusal, null);
+		assert.equal(result.b.began, true, "same chat id, different user: independent");
+	});
 });

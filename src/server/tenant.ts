@@ -14,6 +14,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
+import { configureTenantScope } from "../core/tenant-scope.ts";
 
 export interface Tenant {
 	/** Stable account id (the auth layer's user id). Path-safe by construction. */
@@ -27,6 +28,9 @@ export const HOSTED = process.env.STUDY_HOSTED === "1";
 
 const anchor = globalThis as typeof globalThis & { __studyTenantScope?: AsyncLocalStorage<Tenant> };
 const scope = (anchor.__studyTenantScope ??= new AsyncLocalStorage<Tenant>());
+
+// Core/agent registries and the event bus partition by this (core/tenant-scope.ts).
+if (HOSTED) configureTenantScope(() => scope.getStore()?.userId);
 
 /** A user id that is safe as a single path segment. */
 export function isTenantId(value: unknown): value is string {

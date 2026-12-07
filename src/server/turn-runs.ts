@@ -30,6 +30,7 @@
  */
 
 import type { PiTurnHandle } from "./pi/ui-stream.ts";
+import { scopedMap } from "../core/tenant-scope.ts";
 
 interface LhTurnRunsGlobal {
 	__lhTurnRuns?: Map<string, PiTurnHandle>;
@@ -38,14 +39,14 @@ interface LhTurnRunsGlobal {
 
 function runs(): Map<string, PiTurnHandle> {
 	const g = globalThis as typeof globalThis & LhTurnRunsGlobal;
-	return (g.__lhTurnRuns ??= new Map<string, PiTurnHandle>());
+	return (g.__lhTurnRuns ??= scopedMap<PiTurnHandle>());
 }
 
 /** One small, transient notice per failed session. Never stores messages.
  * Cleared on the next accepted begin, session deletion, or process exit. */
 function failures(): Map<string, string> {
 	const g = globalThis as typeof globalThis & LhTurnRunsGlobal;
-	return (g.__lhTurnFailures ??= new Map<string, string>());
+	return (g.__lhTurnFailures ??= scopedMap<string>());
 }
 
 export function rememberTurnFailure(chatId: string, errorText: string): void {

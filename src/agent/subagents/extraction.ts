@@ -33,6 +33,7 @@ import { batchRuns, coverageOf, messageViewLines } from "../../core/coverage.ts"
 import { failedOutputCallIds, type LhMessage } from "../../core/native-messages.ts";
 import { prepareAuditorReview } from "../tools/graph.ts";
 import { runSubmitAgent, healStringifiedArrays } from "./submit-agent.ts";
+import { scopedMap, scopedSet } from "../../core/tenant-scope.ts";
 
 /**
  * The extraction pipeline (vision §1 construction, 2026-09-02 redesign;
@@ -685,7 +686,7 @@ const MAX_EXTRACTION_ERRORS = 200;
 
 function extractionErrors(): Map<string, string> {
 	const g = globalThis as typeof globalThis & LhExtractionGlobal;
-	return (g.__lhExtractionErrors ??= new Map());
+	return (g.__lhExtractionErrors ??= scopedMap());
 }
 
 function setExtractionError(chatId: string, message: string): void {
@@ -784,7 +785,7 @@ export function formatExtractionError(err: unknown): string {
  *  single-flight guard cross route instances). */
 function runs(): NonNullable<LhExtractionGlobal["__lhExtractionRuns"]> {
 	const g = globalThis as typeof globalThis & LhExtractionGlobal;
-	return (g.__lhExtractionRuns ??= { running: new Map(), inFlight: new Set(), lastStartedAt: 0 });
+	return (g.__lhExtractionRuns ??= { running: scopedMap(), inFlight: scopedSet(), lastStartedAt: 0 });
 }
 
 /** In-flight pipeline runs (oldest first) — the /api/graph/status payload. */
