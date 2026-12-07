@@ -19,7 +19,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { SETTINGS_FILE } from "../../config.ts";
+import { FILES } from "../../config.ts";
 import {
 	sanitizeUserSettings,
 	type UserSettings,
@@ -50,7 +50,7 @@ function fileAccessFromRecord(raw: unknown): FileAccessSettingsResult {
 /** ENOENT from a dangling settings/ancestor symlink is NOT first boot.
  * Find the nearest existing entry and verify its directory is usable. */
 function settingsAreAbsent(): boolean {
-	let candidate = SETTINGS_FILE;
+	let candidate = FILES.settings;
 	for (;;) {
 		try { fs.lstatSync(/* turbopackIgnore: true */ candidate); }
 		catch (error) {
@@ -60,7 +60,7 @@ function settingsAreAbsent(): boolean {
 			candidate = parent;
 			continue;
 		}
-		if (candidate === SETTINGS_FILE) return false;
+		if (candidate === FILES.settings) return false;
 		try {
 			if (!fs.statSync(/* turbopackIgnore: true */ candidate).isDirectory()) return false;
 			fs.accessSync(/* turbopackIgnore: true */ candidate, fs.constants.R_OK | fs.constants.X_OK);
@@ -71,7 +71,7 @@ function settingsAreAbsent(): boolean {
 
 export function readFileAccessSettings(): FileAccessSettingsResult {
 	let raw: string;
-	try { raw = fs.readFileSync(SETTINGS_FILE, "utf-8"); }
+	try { raw = fs.readFileSync(FILES.settings, "utf-8"); }
 	catch (error) {
 		return (error as NodeJS.ErrnoException).code === "ENOENT" && settingsAreAbsent()
 			? { ok: true, settings: { restricted: false, folders: [] } }
@@ -86,7 +86,7 @@ export function readFileAccessSettings(): FileAccessSettingsResult {
 export function readSettings(): UserSettings | null {
 	let raw: string;
 	try {
-		raw = fs.readFileSync(SETTINGS_FILE, "utf-8");
+		raw = fs.readFileSync(FILES.settings, "utf-8");
 	} catch {
 		return null; // no settings.json yet — first boot, all factory defaults
 	}
@@ -119,8 +119,8 @@ export function writeSettings(raw: unknown): UserSettings {
 		// the write explicitly supplies a valid file-access preference.
 		settings.agent = { ...settings.agent, fileAccess: { restricted: true, folders: [] } };
 	}
-	fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
-	writeFileAtomicSync(SETTINGS_FILE, JSON.stringify(settings, null, "\t"), { allowInPlaceFallback: true });
+	fs.mkdirSync(path.dirname(FILES.settings), { recursive: true });
+	writeFileAtomicSync(FILES.settings, JSON.stringify(settings, null, "\t"), { allowInPlaceFallback: true });
 	return settings;
 }
 

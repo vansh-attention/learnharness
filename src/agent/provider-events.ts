@@ -36,7 +36,13 @@ const CAP_BYTES = 20 * 1024 * 1024;
 export const providerEventsCap = { current: CAP_BYTES };
 
 /** Test seam (the toolTimeoutMs idiom): redirect the output directory. */
-export const providerEventsDir = { current: path.join(PATHS.debug, "provider-events") };
+/** Resolved per use (hosted mode: the user's own debug folder); tests may
+ *  pin it by assigning `current`. */
+export const providerEventsDir = {
+	override: undefined as string | undefined,
+	get current(): string { return this.override ?? path.join(PATHS.debug, "provider-events"); },
+	set current(value: string) { this.override = value; },
+};
 
 /** The model shape the observer receives (structural — pi passes Model). */
 export interface ProviderEventModel {

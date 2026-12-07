@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { PATHS, GRAPH_FORMAT_FILE, RENDER_SETTINGS_FILE } from "../../config.ts";
+import { PATHS, FILES, HOSTED } from "../../config.ts";
 import packageJson from "../../package.json";
 import { emit, subscribe } from "../core/events.ts";
 import { createPluginAgentService } from "../agent/plugin-agents.ts";
@@ -24,11 +24,24 @@ import { stores } from "./stores.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
 import { compactionInFlight } from "./compaction.ts";
 
-export const pluginDirectory = path.join(/* turbopackIgnore: true */ PATHS.data, "plugins");
+/**
+ * HOSTED MODE (2026-12-07): the plugin runtime is one process-wide host with
+ * one storage root, so a hosted (multi-user) build does not start it yet:
+ * turns get no plugin contributions and plugin management refuses with
+ * PluginsUnavailableError. Per-user plugin storage is a later step.
+ */
+export class PluginsUnavailableError extends Error {
+	constructor() {
+		super("Plugins are not available on the hosted site.");
+		this.name = "PluginsUnavailableError";
+	}
+}
+
+export const pluginDirectory = HOSTED ? "" : path.join(/* turbopackIgnore: true */ PATHS.data, "plugins");
 // Explicitly staged by build-server, not discovered by Next's filesystem tracer.
 const core = {
 	directory: path.join(/* turbopackIgnore: true */ PATHS.root, "core-plugins"),
-	dataDirectory: path.join(/* turbopackIgnore: true */ PATHS.data, "core-plugin-data"),
+	dataDirectory: HOSTED ? "" : path.join(/* turbopackIgnore: true */ PATHS.data, "core-plugin-data"),
 	ids: corePluginIds,
 };
 const coreData = { directory: core.dataDirectory, ids: core.ids };
@@ -46,7 +59,7 @@ function runtime(): Runtime {
 		isBusy: isTurnRunning, isCompacting: compactionInFlight,
 		readMetadata(name) {
 			assertGraphFormat();
-			try { return JSON.parse(fs.readFileSync(name === "format.json" ? GRAPH_FORMAT_FILE : RENDER_SETTINGS_FILE, "utf8")); }
+			try { return JSON.parse(fs.readFileSync(name === "format.json" ? FILES.graphFormat : FILES.renderSettings, "utf8")); }
 			catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
 		},
 	});
@@ -105,18 +118,21 @@ function runtime(): Runtime {
 	return global.__lhPlugins;
 }
 
-export async function initializePlugins(): Promise<void> { await runtime().ready; }
+export async function initializePlugins(): Promise<void> { if (HOSTED) return; await runtime().ready; }
 export async function getPluginHost(): Promise<Host> {
+	if (HOSTED) throw new PluginsUnavailableError();
 	const { host, ready } = runtime();
 	await ready;
 	return host;
 }
 /** Await startup once; actual factories run synchronously during per-turn Agent construction. */
 export async function getPluginAgentContributions(): Promise<NonNullable<AgentBuildOptions["pluginContributions"]>> {
+	if (HOSTED) return () => ({ instructions: [], tools: [] });
 	return (await getPluginHost()).agentContributions;
 }
 /** Await startup before reading canonical truth; the returned resolver itself is synchronous. */
 export async function getPluginQuestionTypeResolver(): Promise<Host["resolveQuestionType"]> {
+	if (HOSTED) return () => ({ status: "unavailable" });
 	return (await getPluginHost()).resolveQuestionType;
 }
 export const pluginTransport = createPluginTransport({ getHost: getPluginHost, directory: pluginDirectory });

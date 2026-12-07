@@ -38,7 +38,13 @@ interface CaptureRecord {
 }
 
 /** Test seam; production always follows the configured app data root. */
-export const backgroundCaptureDir = { current: path.join(/* turbopackIgnore: true */ PATHS.debug, "background-captures") };
+/** The capture folder. Resolved per use (hosted mode: the user's own debug
+ *  folder); tests may pin it by assigning `current`. */
+export const backgroundCaptureDir = {
+	override: undefined as string | undefined,
+	get current(): string { return this.override ?? path.join(/* turbopackIgnore: true */ PATHS.debug, "background-captures"); },
+	set current(value: string) { this.override = value; },
+};
 
 export function backgroundCaptureEnabled(role: ModelRole): boolean {
 	const selected = process.env.LH_BACKGROUND_CAPTURE?.split(",").map((value) => value.trim());

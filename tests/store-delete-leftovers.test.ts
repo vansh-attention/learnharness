@@ -14,7 +14,9 @@ import { after, describe, it } from "node:test";
 const TMP_DATA = fs.mkdtempSync(path.join(os.tmpdir(), "lh-delete-leftovers-"));
 process.env.LH_DATA_DIR = TMP_DATA;
 
-const { PATHS, SOURCES_FILE, PROMPTS_OVERRIDE_DIR, LEDGER_FILES } = await import("../config.ts");
+const { PATHS, LEDGER_FILES, FILES } = await import("../config.ts");
+const SOURCES_FILE = FILES.sources;
+const PROMPTS_OVERRIDE_DIR = FILES.promptsOverrideDir;
 const { chatStore } = await import("../src/store/chats.ts");
 const { jobStore } = await import("../src/store/jobs.ts");
 const { graphStore } = await import("../src/store/graph.ts");

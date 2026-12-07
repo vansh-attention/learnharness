@@ -2,7 +2,7 @@ import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { AUTH_FILE } from "../../../config.ts";
+import { FILES } from "../../../config.ts";
 import { comparisonPath, guardSourcePath, isWithin, realSourcePath as realOrMissing, resolvePolicy, type ResolvedFileAccessPolicy } from "./file-access.ts";
 
 /**
@@ -106,7 +106,7 @@ function isCredentialTemp(absolute: string, directory: string, authBasename: str
 /** String-only check, also usable with synthetic home/credential locations.
  *  The runtime guard below additionally resolves both sources and protected roots.
  *  Only credentials are app-private denials: learning data remains readable. */
-export function isSensitivePath(absolute: string, home: string = os.homedir(), authFile: string = AUTH_FILE): boolean {
+export function isSensitivePath(absolute: string, home: string = os.homedir(), authFile: string = FILES.auth): boolean {
 	const file = comparisonPath(absolute);
 	return ENV_FILE.test(path.basename(file)) ||
 		SENSITIVE_HOME_PATHS.some((p) => isWithin(file, path.join(home, p), true)) ||
@@ -152,15 +152,15 @@ export function sensitiveHomeLocations(
 }
 
 /** One snapshot per resolution/walk, not per visited entry. Resolve protected
- *  roots too: a sensitive directory or AUTH_FILE can itself be a symlink to
+ *  roots too: a sensitive directory or FILES.auth can itself be a symlink to
  *  a location outside home. Never read credential contents or app records. */
 function sourcePathCheck(home = os.homedir()): (absolute: string) => boolean {
 	const homeRoots = sensitiveHomeLocations(home).map(protectedRealPath);
-	const files = credentialFiles(AUTH_FILE).map(protectedRealPath);
-	const credentialDir = protectedRealPath(path.dirname(AUTH_FILE));
+	const files = credentialFiles(FILES.auth).map(protectedRealPath);
+	const credentialDir = protectedRealPath(path.dirname(FILES.auth));
 	return (absolute) => isSensitivePath(absolute, home) ||
 		homeRoots.some((p) => isWithin(absolute, p, true)) ||
-		files.some((p) => isWithin(absolute, p)) || isCredentialTemp(absolute, credentialDir, path.basename(comparisonPath(AUTH_FILE)));
+		files.some((p) => isWithin(absolute, p)) || isCredentialTemp(absolute, credentialDir, path.basename(comparisonPath(FILES.auth)));
 }
 
 function checkedSourcePath(absolute: string, denied: (absolute: string) => boolean): string {

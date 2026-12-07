@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { HOSTED, requireTenant } from "./src/server/tenant.ts";
 
 /** Repository root (this file is at <root>/config.ts). */
 export const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -21,18 +22,40 @@ const DATA_ROOT = process.env.LH_DATA_DIR
 	? path.resolve(/* turbopackIgnore: true */ process.env.LH_DATA_DIR)
 	: path.join(/* turbopackIgnore: true */ ROOT, "data");
 
+/**
+ * HOSTED MODE (STUDY_HOSTED=1, 2026-12-07): LH_DATA_DIR is the server's
+ * volume and holds every user under users/<id>/ (src/server/tenant.ts). Each
+ * user's records live in users/<id>/data/ and their keys in users/<id>/auth.json,
+ * resolved from the request's tenant at CALL time; with no tenant in scope the
+ * per-user paths throw (fail closed). Outside hosted mode every path below is
+ * the fixed value it always was.
+ */
+export { HOSTED };
+/** Server-wide records that belong to no user (accounts, the model catalog cache). */
+export const SHARED_DATA_ROOT = DATA_ROOT;
+
+function dataRoot(): string {
+	return HOSTED ? path.join(/* turbopackIgnore: true */ requireTenant().root, "data") : DATA_ROOT;
+}
+function graphRoot(): string {
+	return path.join(/* turbopackIgnore: true */ dataRoot(), "graph");
+}
+
 export const PATHS = {
 	root: ROOT,
 	/** Teacher system prompt — the agent's instructions (src/agent/). */
 	teacherPrompt: path.join(ROOT, "src", "agent", "system-prompt.md"),
-	data: DATA_ROOT,
+	get data() { return dataRoot(); },
 	/** Chat sessions (AI SDK UIMessage transcripts, one JSON file per chat). */
-	chats: path.join(/* turbopackIgnore: true */ DATA_ROOT, "chats"),
-	graph: path.join(/* turbopackIgnore: true */ DATA_ROOT, "graph"),
+	get chats() { return path.join(/* turbopackIgnore: true */ dataRoot(), "chats"); },
+	get graph() { return graphRoot(); },
 	/** Debug artifacts (env-gated): data/debug/provider-events/<chatId>.jsonl
 	 * raw provider stream recordings (src/agent/provider-events.ts). */
-	debug: path.join(/* turbopackIgnore: true */ DATA_ROOT, "debug"),
-} as const;
+	get debug() { return path.join(/* turbopackIgnore: true */ dataRoot(), "debug"); },
+	/** Hosted mode only: the user's uploaded files — the only folder the
+	 *  hosted file tools can see. */
+	get uploads() { return path.join(/* turbopackIgnore: true */ requireTenant().root, "uploads"); },
+};
 
 // ─── Models ────────────────────────────────────────────────────────────────
 // BYOK ALL THE WAY DOWN (owner, 2026-09-22): there are NO factory default
@@ -64,40 +87,40 @@ export type ModelRole =
  * TRUTH (owner, 2026-09-30): edges are a derived view, never stored.
  */
 export const LEDGER_FILES = {
-	nodes: path.join(/* turbopackIgnore: true */ PATHS.graph, "nodes.jsonl"),
-	chains: path.join(/* turbopackIgnore: true */ PATHS.graph, "chains.jsonl"),
-	sessions: path.join(/* turbopackIgnore: true */ PATHS.graph, "sessions.jsonl"),
+	get nodes() { return path.join(/* turbopackIgnore: true */ graphRoot(), "nodes.jsonl"); },
+	get chains() { return path.join(/* turbopackIgnore: true */ graphRoot(), "chains.jsonl"); },
+	get sessions() { return path.join(/* turbopackIgnore: true */ graphRoot(), "sessions.jsonl"); },
 	/** Per-message extraction coverage (contracts/graph.ts CoverageEntry;
 	 *  the checkpoint's replacement for chat extractions — notes keep
 	 *  sessions.jsonl, whole-file as they are). */
-	coverage: path.join(/* turbopackIgnore: true */ PATHS.graph, "coverage.jsonl"),
-} as const;
+	get coverage() { return path.join(/* turbopackIgnore: true */ graphRoot(), "coverage.jsonl"); },
+};
 
 /**
  * Notes-import bookkeeping (NOT a ledger): one JSON map, src-id → NotesSource
  * record (contracts/graph.ts) — the file path + import time + the run's usage
  * log. Read-modify-write like a chat file, not append-only like the ledgers.
  */
-export const SOURCES_FILE = path.join(/* turbopackIgnore: true */ PATHS.graph, "sources.json");
+/* SOURCES_FILE: see FILES.sources below. */
 /** Presentation-only source names/folder placement; never extraction identity. */
-export const SOURCE_ORGANIZATION_FILE = path.join(/* turbopackIgnore: true */ PATHS.graph, "source-organization.json");
+/* SOURCE_ORGANIZATION_FILE: see FILES.sourceOrganization below. */
 /** The layout ledger (read-modify-write like sources.json): nodeId →
  *  {x,y} resting positions from the incremental settle (core/layout.ts).
  *  Carries an updatedAt stamp for future live-physics conflict handling. */
-export const POSITIONS_FILE = path.join(/* turbopackIgnore: true */ PATHS.graph, "positions.json");
+/* POSITIONS_FILE: see FILES.positions below. */
 
 /**
  * Graph render settings (the settings-panel controls): one small JSON blob,
  * read-modify-write. Shared shape/sanitizer: src/core/render-settings.ts.
  */
-export const RENDER_SETTINGS_FILE = path.join(/* turbopackIgnore: true */ PATHS.graph, "render-settings.json");
+/* RENDER_SETTINGS_FILE: see FILES.renderSettings below. */
 
 /** The graph-family FORMAT STAMP sidecar (schema-versioning wave,
  *  2026-10-10): one version for the whole family — the four JSONL ledgers,
  *  sources.json, render-settings.json. LAZY v1: absent = v1; the first
  *  graph-family write creates it. positions.json is REBUILDABLE and rides
  *  along unversioned by design (owner ruling). */
-export const GRAPH_FORMAT_FILE = path.join(/* turbopackIgnore: true */ PATHS.graph, "format.json");
+/* GRAPH_FORMAT_FILE: see FILES.graphFormat below. */
 
 /**
  * THE USER SETTINGS RECORD (settings-storage wave, 2026-09-19): one
@@ -115,7 +138,7 @@ export const GRAPH_FORMAT_FILE = path.join(/* turbopackIgnore: true */ PATHS.gra
  * with per-session models, owner 2026-09-28 — sessions own their model
  * from birth, stamped from the strong slot.)
  */
-export const SETTINGS_FILE = path.join(/* turbopackIgnore: true */ DATA_ROOT, "settings.json");
+/* SETTINGS_FILE: see FILES.settings below. */
 
 /**
  * User prompt-override files (settings-storage wave, 2026-09-19): the
@@ -130,7 +153,7 @@ export const SETTINGS_FILE = path.join(/* turbopackIgnore: true */ DATA_ROOT, "s
  * remove, or reorder fragments adapt automatically; an override keyed to
  * a vanished segment stops composing but stays on disk.
  */
-export const PROMPTS_OVERRIDE_DIR = path.join(/* turbopackIgnore: true */ DATA_ROOT, "prompts");
+/* PROMPTS_OVERRIDE_DIR: see FILES.promptsOverrideDir below. */
 
 /**
  * Imported custom themes (theme wave, 2026-11-04): one `<id>.json` per
@@ -138,7 +161,7 @@ export const PROMPTS_OVERRIDE_DIR = path.join(/* turbopackIgnore: true */ DATA_R
  * listed beside the built-in presets. The settings record names the
  * active one by id (appearance.theme).
  */
-export const THEMES_DIR = path.join(/* turbopackIgnore: true */ DATA_ROOT, "themes");
+/* THEMES_DIR: see FILES.themesDir below. */
 
 /**
  * THE AUTH/KEY STORE (auth-keys wave, 2026-09-19): BYOK provider keys in a
@@ -154,6 +177,26 @@ export const THEMES_DIR = path.join(/* turbopackIgnore: true */ DATA_ROOT, "them
  * re-read from disk on every API access. Secrets NEVER go in settings.json
  * — this file keeps that role, alongside .env.local.
  */
-export const AUTH_FILE = process.env.LH_AUTH_FILE
+/** The local (non-hosted) auth file location. */
+const LOCAL_AUTH_FILE = process.env.LH_AUTH_FILE
 	? path.resolve(/* turbopackIgnore: true */ process.env.LH_AUTH_FILE)
 	: path.join(/* turbopackIgnore: true */ ROOT, "auth.json");
+/* AUTH_FILE: see FILES.auth below. */
+
+/**
+ * Every single-file data path, resolved at CALL time (hosted mode: from the
+ * request's user). Read `FILES.settings` where the value is used; never copy
+ * it into a module-level constant, or hosted users would share one file.
+ */
+export const FILES = {
+	get sources() { return path.join(/* turbopackIgnore: true */ graphRoot(), "sources.json"); },
+	get sourceOrganization() { return path.join(/* turbopackIgnore: true */ graphRoot(), "source-organization.json"); },
+	get positions() { return path.join(/* turbopackIgnore: true */ graphRoot(), "positions.json"); },
+	get renderSettings() { return path.join(/* turbopackIgnore: true */ graphRoot(), "render-settings.json"); },
+	get graphFormat() { return path.join(/* turbopackIgnore: true */ graphRoot(), "format.json"); },
+	get settings() { return path.join(/* turbopackIgnore: true */ dataRoot(), "settings.json"); },
+	get promptsOverrideDir() { return path.join(/* turbopackIgnore: true */ dataRoot(), "prompts"); },
+	get themesDir() { return path.join(/* turbopackIgnore: true */ dataRoot(), "themes"); },
+	/** Hosted: users/<id>/auth.json (outside the user's data/ folder). */
+	get auth() { return HOSTED ? path.join(/* turbopackIgnore: true */ requireTenant().root, "auth.json") : LOCAL_AUTH_FILE; },
+};
