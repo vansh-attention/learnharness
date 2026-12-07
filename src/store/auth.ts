@@ -22,6 +22,8 @@ import type { AuthStore } from "../core/ports.ts";
 import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
 import { CUSTOM_AUTH_BINDING, parseCustomAuthBinding, type CustomAuthBinding } from "../core/custom-provider-auth.ts";
 import { writeFileAtomicSync } from "./atomic-write.ts";
+import { HOSTED, requireTenant } from "../server/tenant.ts";
+import { openSealedText, sealText } from "./sealed-file.ts";
 
 /** Storage failures happen before the atomic replacement commits. The
  * HTTP adapter may report that no changes were saved without disclosing
@@ -64,6 +66,10 @@ function readStoredMap(): Record<string, unknown> {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT" && authFileIsAbsent()) return {};
 		throw new AuthStorageError();
 	}
+	// Hosted: the file is sealed to its owner (src/store/sealed-file.ts).
+	if (HOSTED) {
+		try { text = openSealedText(text, requireTenant().userId); } catch { throw new AuthStorageError(); }
+	}
 	let raw: unknown;
 	try { raw = JSON.parse(text); } catch { throw new AuthStorageError(); }
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new AuthStorageError();
@@ -93,7 +99,8 @@ function readMap(): Record<string, string> {
 function writeMap(map: Record<string, unknown>): void {
 	try {
 		fs.mkdirSync(path.dirname(FILES.auth), { recursive: true });
-		writeFileAtomicSync(FILES.auth, `${JSON.stringify(map, null, "\t")}\n`, { mode: 0o600 });
+		const text = `${JSON.stringify(map, null, "\t")}\n`;
+		writeFileAtomicSync(FILES.auth, HOSTED ? sealText(text, requireTenant().userId) : text, { mode: 0o600 });
 	} catch (error) {
 		throw new AuthStorageError((error as NodeJS.ErrnoException).code);
 	}

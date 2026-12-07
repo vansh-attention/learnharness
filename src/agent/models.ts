@@ -87,38 +87,117 @@ interface ProviderSource {
 }
 let providerSource: ProviderSource | undefined;
 
+/** Hosted mode (STUDY_HOSTED=1): who is asking, and that user's saved keys.
+ * Injected by the server; the agent layer never imports the tenant scope or
+ * the key store. Set, every collection resolves keys ONLY through it — never
+ * from the server's process.env or its home-folder credential files. */
+export interface ModelScope {
+	/** The signed-in user's id, or undefined outside any request. */
+	key(): string | undefined;
+	/** That user's saved value for one provider env var name. */
+	env(name: string): string | undefined;
+}
+const SCOPE_KEY = Symbol.for("lh.model-scope");
+const TENANT_COLLECTIONS_KEY = Symbol.for("lh.model-tenant-collections");
+const scopeGlobal = globalThis as typeof globalThis & {
+	[SCOPE_KEY]?: ModelScope;
+	[TENANT_COLLECTIONS_KEY]?: Map<string, MutableModels>;
+};
+
+export function configureModelScope(scope: ModelScope): void {
+	scopeGlobal[SCOPE_KEY] = scope;
+}
+
+function tenantCollections(): Map<string, MutableModels> {
+	return (scopeGlobal[TENANT_COLLECTIONS_KEY] ??= new Map());
+}
+
 /** Configuration IO is injected by the server; the agent never imports stores. */
 export function configureProviderSource(source: ProviderSource): void {
 	// Server module re-evaluation can replace the source while this collection
 	// survives. Retire only the previous source's routes, not built-ins.
-	if (collection && providerSource) {
-		for (const provider of collection.getProviders()) {
-			if (providerSource.isCustom(provider.id)) collection.deleteProvider(provider.id);
+	if (providerSource) {
+		for (const models of [collection, ...tenantCollections().values()]) {
+			if (!models) continue;
+			for (const provider of models.getProviders()) {
+				if (providerSource.isCustom(provider.id)) models.deleteProvider(provider.id);
+			}
 		}
 	}
 	providerSource = source;
 }
 
-/** The process-wide pi-ai Models collection — EVERY builtin provider's
+function registerBuiltins(models: MutableModels, withClaudeCode: boolean): void {
+	for (const provider of builtinProviders()) {
+		// Keep the native Bedrock implementation reachable by standalone tracing.
+		// Pi's default Node-only loader hides this import from bundlers. Only
+		// replace its lazy forwarding; preserve the native factory's auth/catalog.
+		models.setProvider(withCatalogOverlay(provider.id === "amazon-bedrock"
+			? { ...provider, ...lazyApi(() => import("@earendil-works/pi-ai/api/bedrock-converse-stream")) }
+			: provider));
+	}
+	if (withClaudeCode) models.setProvider(createClaudeCodeProvider(streamClaudeCode));
+}
+
+/** One user's collection: built-in catalogs plus their own custom endpoint,
+ * with auth read from their saved keys only. No Claude Code CLI provider. */
+function tenantModels(scope: ModelScope, userId: string): MutableModels {
+	const cache = tenantCollections();
+	let models = cache.get(userId);
+	if (!models) {
+		models = createModels({
+			identity: APP_IDENTITY,
+			authContext: {
+				async env(name) {
+					// Re-read the scope per request: a key saved or removed mid-lesson
+					// takes effect at the next model call, like the local env seam.
+					if (scope.key() !== userId) return undefined;
+					const value = scope.env(name);
+					return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+				},
+				// Never the server's ~/.aws, gcloud ADC or other credential files.
+				async fileExists() { return false; },
+			},
+		});
+		registerBuiltins(models, false);
+		cache.set(userId, models);
+	}
+	return models;
+}
+
+/** The pi-ai Models collection — EVERY builtin provider's
  *  catalog (model slots wave, 2026-09-20): engines and the picker resolve
  *  against all of pi-ai's per-provider catalogs, so a settings slot can pin
  *  any native model id. Auth is resolved per request by pi-ai itself from
  *  the environment (the keys seam reflects file-saved keys into env), and
  *  a provider with no key simply fails its stream with "not configured" —
  *  honest, late, and unreachable through the picker, which gates on
- *  keyPresent. */
+ *  keyPresent.
+ *
+ *  Hosted mode: the signed-in user's own collection (see tenantModels).
+ *  Outside a request (boot, catalog refresh) a shared keyless collection
+ *  with no custom endpoint — its auth reads no one's keys. */
 export function piModels() {
+	const scope = scopeGlobal[SCOPE_KEY];
+	// Fail closed: a hosted server must never build the env-authenticated
+	// collection, which would read the server's own environment and files.
+	if (!scope && process.env.STUDY_HOSTED === "1") throw new Error("Hosted model scope is not configured");
+	if (scope) {
+		const userId = scope.key();
+		if (userId === undefined) {
+			if (!collection) {
+				collection = createModels({ identity: APP_IDENTITY, authContext: { async env() { return undefined; }, async fileExists() { return false; } } });
+				registerBuiltins(collection, false);
+			}
+			return collection;
+		}
+		const models = tenantModels(scope, userId);
+		providerSource?.sync(models);
+		return models;
+	}
 	if (!collection) {
 		collection = createModels({ identity: APP_IDENTITY });
-		for (const provider of builtinProviders()) {
-			// Keep the native Bedrock implementation reachable by standalone tracing.
-			// Pi's default Node-only loader hides this import from bundlers. Only
-			// replace its lazy forwarding; preserve the native factory's auth/catalog.
-			collection.setProvider(withCatalogOverlay(provider.id === "amazon-bedrock"
-				? { ...provider, ...lazyApi(() => import("@earendil-works/pi-ai/api/bedrock-converse-stream")) }
-				: provider));
-		}
-		collection.setProvider(createClaudeCodeProvider(streamClaudeCode));
+		registerBuiltins(collection, true);
 	}
 	providerSource?.sync(collection);
 	return collection;

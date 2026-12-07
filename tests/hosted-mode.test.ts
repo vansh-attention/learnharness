@@ -29,7 +29,9 @@ function routeFiles(dir: string): string[] {
 }
 
 /** Run a module body in a fresh hosted process; returns its last JSON line. */
-function hosted(dataDir: string, body: string): unknown {
+const SECRET = "test-secret-key-that-is-at-least-32-chars";
+
+function hosted(dataDir: string, body: string, extraEnv: Record<string, string> = {}): unknown {
 	const script = `
 		const tenant = await import(${mod("src", "server", "tenant.ts")});
 		const config = await import(${mod("config.ts")});
@@ -38,9 +40,18 @@ function hosted(dataDir: string, body: string): unknown {
 	const out = execFileSync(process.execPath, ["--import", TSX_LOADER, "--input-type=module", "--eval", script], {
 		cwd: REPO_ROOT,
 		encoding: "utf-8",
-		env: { ...process.env, STUDY_HOSTED: "1", LH_DATA_DIR: dataDir, LH_AUTH_FILE: "" },
+		env: { ...cleanEnv(), STUDY_HOSTED: "1", LH_DATA_DIR: dataDir, LH_AUTH_FILE: "", STUDY_SECRET_KEY: SECRET, ...extraEnv },
 	});
 	return JSON.parse(out.trim().split("\n").at(-1)!);
+}
+
+/** The parent env minus any real provider keys (hosted mode refuses them). */
+function cleanEnv(): NodeJS.ProcessEnv {
+	const env = { ...process.env };
+	for (const name of Object.keys(env)) {
+		if (/_(API_KEY|TOKEN|KEY)$/.test(name) || name.startsWith("AWS_")) delete env[name];
+	}
+	return env;
 }
 
 describe("hosted mode", () => {
@@ -106,5 +117,63 @@ describe("hosted mode", () => {
 		assert.equal(result.bobKeys.OPENAI_API_KEY, undefined, "bob must not see alice's key");
 		assert.equal(result.aliceHasSettings, true);
 		assert.equal(result.bobSettings, null, "bob must not see alice's settings");
+	});
+
+	it("seals each user's key file at rest, bound to its owner", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-"));
+		const result = hosted(dir, `
+			const { authStore } = await import(${mod("src", "store", "auth.ts")});
+			const fs = await import("node:fs");
+			const alice = tenant.tenantFor(config.SHARED_DATA_ROOT, "alice");
+			const bob = tenant.tenantFor(config.SHARED_DATA_ROOT, "bob");
+			tenant.runAsTenant(alice, () => authStore.setAuthVar("OPENAI_API_KEY", "sk-alice-secret"));
+			const aliceFile = tenant.runAsTenant(alice, () => config.FILES.auth);
+			const bobFile = tenant.runAsTenant(bob, () => config.FILES.auth);
+			const onDisk = fs.readFileSync(aliceFile, "utf8");
+			fs.mkdirSync((await import("node:path")).dirname(bobFile), { recursive: true });
+			fs.copyFileSync(aliceFile, bobFile);
+			const bobReadsCopy = tenant.runAsTenant(bob, () => authStore.authVars());
+			const aliceReads = tenant.runAsTenant(alice, () => authStore.authVars());
+			console.log(JSON.stringify({ leaks: onDisk.includes("sk-alice-secret"), sealed: JSON.parse(onDisk).sealed, bobReadsCopy, aliceReads }));
+		`) as { leaks: boolean; sealed: number; bobReadsCopy: Record<string, string>; aliceReads: Record<string, string> };
+		assert.equal(result.leaks, false, "the key must not be on disk in plain text");
+		assert.equal(result.sealed, 1);
+		assert.equal(result.aliceReads.OPENAI_API_KEY, "sk-alice-secret");
+		assert.deepEqual(result.bobReadsCopy, {}, "a copied file must not open for another user");
+	});
+
+	it("resolves model keys per user, never from the server env", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-"));
+		const result = hosted(dir, `
+			const keys = await import(${mod("src", "server", "keys.ts")});
+			const { piModels } = await import(${mod("src", "agent", "models.ts")});
+			const alice = tenant.tenantFor(config.SHARED_DATA_ROOT, "alice");
+			const bob = tenant.tenantFor(config.SHARED_DATA_ROOT, "bob");
+			tenant.runAsTenant(alice, () => keys.saveKey("OPENAI_API_KEY", "sk-alice-0123456789abcdefghijklmnop"));
+			const auth = (models) => models.getAuth("openai").then((r) => r?.auth?.apiKey ?? null).catch(() => null);
+			const aliceKey = await tenant.runAsTenant(alice, () => auth(piModels()));
+			const bobKey = await tenant.runAsTenant(bob, () => auth(piModels()));
+			const noUserKey = await auth(piModels());
+			const aliceValue = tenant.runAsTenant(alice, () => keys.keyValue("OPENAI_API_KEY"));
+			const bobPresent = tenant.runAsTenant(bob, () => keys.providerKeyPresent("openai"));
+			console.log(JSON.stringify({ aliceKey, bobKey, noUserKey, aliceValue, bobPresent, envKey: process.env.OPENAI_API_KEY ?? null, ignore: process.env.LH_IGNORE_ENV_KEYS }));
+		`) as Record<string, unknown>;
+		assert.equal(result.aliceKey, "sk-alice-0123456789abcdefghijklmnop");
+		assert.equal(result.bobKey, null, "bob's calls must not use alice's key");
+		assert.equal(result.noUserKey, null, "outside a request no key resolves");
+		assert.equal(result.aliceValue, "sk-alice-0123456789abcdefghijklmnop");
+		assert.equal(result.bobPresent, false);
+		assert.equal(result.envKey, null, "saving a key must not touch the shared process env");
+		assert.equal(result.ignore, "1");
+	});
+
+	it("refuses to start with a provider key in the server environment", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-"));
+		const result = hosted(dir, `
+			let error = null;
+			try { await import(${mod("src", "server", "keys.ts")}); } catch (e) { error = String(e.message); }
+			console.log(JSON.stringify({ error }));
+		`, { OPENAI_API_KEY: "sk-server-shared" }) as { error: string | null };
+		assert.match(result.error ?? "", /refuses to start.*OPENAI_API_KEY/);
 	});
 });

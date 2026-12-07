@@ -58,6 +58,7 @@ import { customProviderAvailable, installCustomProviderSource } from "./custom-p
 import { claudeCodeAvailable } from "./claude-code-config.ts";
 import { CLAUDE_CODE_PROVIDER } from "../agent/claude-code/constants.ts";
 import { CUSTOM_AUTH_BINDING } from "../core/custom-provider-auth.ts";
+import { HOSTED } from "./tenant.ts";
 
 // Shared HMR-stable provenance lets external CLIs exclude file-only injections
 // without importing this store-backed module into the agent layer.
@@ -84,6 +85,26 @@ export function envKeysIgnored(): boolean {
 	return process.env.LH_IGNORE_ENV_KEYS === "1";
 }
 
+/** Every env var name that carries a model/service credential. */
+function managedEnvNames(): Set<string> {
+	return new Set<string>([...AUTH_KEYS.map((k) => k.id), ...AUTH_PROVIDER_ENV_VARS, CUSTOM_PROVIDER.envVar]);
+}
+
+/** Hosted mode: a provider key in the server's environment would be shared by
+ *  every user, so the server refuses to start with one set. Returns the
+ *  offending names (empty = fine); `env` is injectable for tests. */
+export function serverProviderKeysSet(env: Record<string, string | undefined> = process.env): string[] {
+	return [...managedEnvNames()].filter((name) => (env[name] ?? "").trim() !== "").sort();
+}
+
+/** Throws (refusing to serve) when hosted mode finds a shared provider key. */
+export function assertNoServerProviderKeys(env: Record<string, string | undefined> = process.env): void {
+	const names = serverProviderKeysSet(env);
+	if (names.length) {
+		throw new Error(`Hosted mode refuses to start: remove these provider keys from the server environment (each user saves their own): ${names.join(", ")}`);
+	}
+}
+
 /**
  * The boot fill-gap — idempotent. First call snapshots which managed names
  * are real env; later calls (HMR re-import, or after a hand-edit) only fill
@@ -91,6 +112,13 @@ export function envKeysIgnored(): boolean {
  * resurrects (its file entry is gone too).
  */
 export function initAuthEnv(): void {
+	if (HOSTED) {
+		// Hosted: nothing is ever reflected into the shared process env; each
+		// user's keys are read from their own auth.json per request.
+		process.env.LH_IGNORE_ENV_KEYS = "1";
+		assertNoServerProviderKeys();
+		return;
+	}
 	const record = boot();
 	const fileVars = Object.fromEntries(Object.entries(authStore.authVars()).filter(([name]) => name !== CUSTOM_AUTH_BINDING));
 	const managed = new Set<string>([
@@ -174,6 +202,7 @@ export function resolveKeyStatuses(
 
 /** The GET view: every curated key (present or not) + unknown file vars. */
 export function keyStatuses(): AuthKeyStatus[] {
+	if (HOSTED) return resolveKeyStatuses(authStore.authVars(), {}, new Set(), new Set([...AUTH_PROVIDER_ENV_VARS, CUSTOM_PROVIDER.envVar]));
 	return resolveKeyStatuses(authStore.authVars(), process.env, boot().realEnv, new Set([...AUTH_PROVIDER_ENV_VARS, CUSTOM_PROVIDER.envVar]));
 }
 
@@ -186,7 +215,7 @@ export function keyValue(id: string): string | undefined {
 	// The fresh-user switch: ONLY the file store counts (belt-and-
 	// suspenders — the boot deletion already emptied the env; this guards
 	// any env key reintroduced after boot).
-	if (envKeysIgnored()) return authStore.authVars()[id];
+	if (HOSTED || envKeysIgnored()) return authStore.authVars()[id];
 	return process.env[id] ?? authStore.authVars()[id];
 }
 
@@ -219,7 +248,7 @@ export function saveKey(id: string, value: string): { ok: true; status: AuthKeyS
 	const trimmed = value.trim();
 	authStore.setAuthVar(id, trimmed);
 	const record = boot();
-	if (!record.realEnv.has(id)) {
+	if (!HOSTED && !record.realEnv.has(id)) {
 		process.env[id] = trimmed;
 		record.fillGap.add(id);
 	}
@@ -236,7 +265,7 @@ export function deleteKey(id: string): AuthKeyStatus {
 	if (id === CUSTOM_PROVIDER.envVar || id === CUSTOM_AUTH_BINDING) throw new Error("Use the custom endpoint editor");
 	authStore.deleteAuthVar(id);
 	const record = boot();
-	if (record.fillGap.has(id) && !record.realEnv.has(id)) {
+	if (!HOSTED && record.fillGap.has(id) && !record.realEnv.has(id)) {
 		delete process.env[id];
 		record.fillGap.delete(id);
 	}
