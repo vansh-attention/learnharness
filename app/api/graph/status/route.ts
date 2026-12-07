@@ -8,10 +8,11 @@
  * a missing chat record still reports the run.
  */
 import { chatStore, extractionStatuses } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function GET_unscoped() {
 	const runs = extractionStatuses().map((run) => ({
 		// Unique row id (the registry job key: source id, or "src#i" for
 		// chunk jobs) — one source's rows share chatId, and React keys on
@@ -34,3 +35,4 @@ export async function GET() {
 	}));
 	return Response.json({ runs });
 }
+export const GET = withTenant(GET_unscoped);

@@ -4,10 +4,11 @@
  */
 import { parseSideOpenInput, SideChatInputError } from "@/src/core";
 import { sideChats } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 type Ctx = { params: Promise<{ id: string; threadId: string }> };
 
-export async function PATCH(request: Request, ctx: Ctx): Promise<Response> {
+async function PATCH_unscoped(request: Request, ctx: Ctx): Promise<Response> {
 	const { id, threadId } = await ctx.params;
 	let open: boolean;
 	try {
@@ -22,7 +23,9 @@ export async function PATCH(request: Request, ctx: Ctx): Promise<Response> {
 	return Response.json({ thread: result });
 }
 
-export async function GET(_req: Request, ctx: Ctx): Promise<Response> {
+async function GET_unscoped(_req: Request, ctx: Ctx): Promise<Response> {
 	const { id, threadId } = await ctx.params;
 	return sideChats.watch(id, threadId);
 }
+export const PATCH = withTenant(PATCH_unscoped);
+export const GET = withTenant(GET_unscoped);

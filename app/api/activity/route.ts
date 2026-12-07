@@ -6,9 +6,11 @@
  * chat-scoped and untouched.
  */
 import { activityFeed } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function GET_unscoped() {
 	return Response.json(activityFeed());
 }
+export const GET = withTenant(GET_unscoped);

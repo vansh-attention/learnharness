@@ -18,8 +18,9 @@
  * flight is success — the blob is gone either way) -> 200.
  */
 import { abortExtraction, abortJob, abortPluginWorkerActivity, abortTurn } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
-export async function POST(req: Request) {
+async function POST_unscoped(req: Request) {
 	let body: unknown;
 	try {
 		body = await req.json();
@@ -56,3 +57,4 @@ export async function POST(req: Request) {
 	abortExtraction(id);
 	return Response.json({ ok: true });
 }
+export const POST = withTenant(POST_unscoped);

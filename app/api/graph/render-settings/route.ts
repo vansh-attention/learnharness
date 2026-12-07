@@ -13,14 +13,15 @@
  * touching disk: garbage clamps or falls back to defaults, never throws.
  */
 import { readRenderSettings, writeRenderSettings } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function GET_unscoped() {
 	return Response.json(readRenderSettings());
 }
 
-export async function PUT(request: Request) {
+async function PUT_unscoped(request: Request) {
 	let body: unknown;
 	try {
 		body = await request.json();
@@ -29,3 +30,5 @@ export async function PUT(request: Request) {
 	}
 	return Response.json(writeRenderSettings(body));
 }
+export const GET = withTenant(GET_unscoped);
+export const PUT = withTenant(PUT_unscoped);

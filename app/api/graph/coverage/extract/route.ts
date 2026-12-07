@@ -16,10 +16,11 @@ import {
 	formatExtractionError,
 	getChat,
 } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+async function POST_unscoped(request: Request) {
 	let body: unknown;
 	try {
 		body = await request.json();
@@ -71,3 +72,4 @@ export async function POST(request: Request) {
 		return Response.json({ error: formatExtractionError(err) }, { status: 503 });
 	}
 }
+export const POST = withTenant(POST_unscoped);

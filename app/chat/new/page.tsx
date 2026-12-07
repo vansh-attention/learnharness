@@ -1,5 +1,6 @@
 import { NewSession } from "@/components/new-session";
 import { readSettingsRecord } from "@/src/server";
+import { withPageTenant } from "@/src/server/hosted-route";
 import { slotsConfigured } from "@/src/core";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +22,10 @@ export default async function NewSessionPage({
 	searchParams: Promise<{ mode?: string }>;
 }) {
 	const { mode } = await searchParams;
+	const record = await withPageTenant(() => readSettingsRecord());
 	return (
 		<NewSession
-			initialConfigured={slotsConfigured(readSettingsRecord()?.models)}
+			initialConfigured={slotsConfigured(record?.models)}
 			mode={mode === "practice" ? "practice" : "teach"}
 		/>
 	);

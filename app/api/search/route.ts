@@ -10,9 +10,11 @@
  */
 
 import { searchStatus } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function GET_unscoped() {
 	return Response.json(searchStatus());
 }
+export const GET = withTenant(GET_unscoped);

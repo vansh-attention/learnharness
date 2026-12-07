@@ -14,6 +14,7 @@
  * keys return FORBIDDEN here.
  */
 import { keyValue } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 /** Map an upstream Deepgram /auth/grant non-OK response to an actionable client message. */
 function formatTokenGrantError(status: number, detail: string): string {
@@ -26,7 +27,7 @@ function formatTokenGrantError(status: number, detail: string): string {
 	return `Deepgram token grant failed (${status}): ${detail.slice(0, 200)}`;
 }
 
-export async function GET() {
+async function GET_unscoped() {
 	const key = keyValue("DEEPGRAM_API_KEY");
 	if (!key) {
 		return Response.json(
@@ -57,3 +58,4 @@ export async function GET() {
 		return Response.json({ message: "Deepgram unreachable" }, { status: 502 });
 	}
 }
+export const GET = withTenant(GET_unscoped);

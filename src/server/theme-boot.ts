@@ -48,3 +48,10 @@ export function readThemeBoot(brand: ActiveBrand | null = ACTIVE_BRAND): ThemeBo
 	const theme = resolveTheme(id, custom ? [custom] : []);
 	return { appearance, theme, vars: themeVars(effectiveColors(theme, appearance), theme.mode), branded: false };
 }
+
+/** Hosted sign-in page (no user yet): the build's default look, no record read. */
+export function signedOutThemeBoot(brand: ActiveBrand | null = ACTIVE_BRAND): ThemeBoot {
+	if (brand) return { appearance: lockedAppearance(undefined), theme: brandTheme(brand, "light"), vars: {}, branded: true };
+	const theme = resolveTheme(undefined, []);
+	return { appearance: undefined, theme, vars: themeVars(effectiveColors(theme, undefined), theme.mode), branded: false };
+}

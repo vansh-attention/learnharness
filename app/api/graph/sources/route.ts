@@ -1,14 +1,15 @@
 import { deleteSources, readOrganizationAction, sourceDirectory, SourceDeletionError, SourceOrganizationInputError } from "@/src/server";
 import { emit } from "@/src/core";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function GET_unscoped() {
 	try { return Response.json(sourceDirectory.read()); }
 	catch { return Response.json({ error: "Could not read source organization." }, { status: 500 }); }
 }
 
-export async function DELETE(request: Request) {
+async function DELETE_unscoped(request: Request) {
 	try { return Response.json(deleteSources(await readOrganizationAction(request))); }
 	catch (error) {
 		if (error instanceof SourceDeletionError) return Response.json({ error: error.message, code: error.code }, { status: error.status });
@@ -19,10 +20,13 @@ export async function DELETE(request: Request) {
 	}
 }
 
-export async function POST(request: Request) {
+async function POST_unscoped(request: Request) {
 	try { return Response.json(sourceDirectory.change(await readOrganizationAction(request))); }
 	catch (error) {
 		const input = error instanceof SourceOrganizationInputError;
 		return Response.json({ error: input ? error.message : "Could not save source organization." }, { status: input ? 400 : 500 });
 	}
 }
+export const GET = withTenant(GET_unscoped);
+export const DELETE = withTenant(DELETE_unscoped);
+export const POST = withTenant(POST_unscoped);

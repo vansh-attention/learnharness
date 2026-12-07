@@ -10,10 +10,11 @@
  *         (empty object = nothing written).
  */
 import { commitPositions } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export async function PUT(request: Request) {
+async function PUT_unscoped(request: Request) {
 	let body: unknown;
 	try {
 		body = await request.json();
@@ -22,3 +23,4 @@ export async function PUT(request: Request) {
 	}
 	return Response.json({ positions: commitPositions(body) });
 }
+export const PUT = withTenant(PUT_unscoped);

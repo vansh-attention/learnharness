@@ -1,5 +1,6 @@
 import { modelCatalogHttp, refreshConnectionCatalog, refreshModelCatalog } from "@/src/server";
 import type { ModelCatalogHttpRefreshResponse } from "@/src/core";
+import { withTenant } from "@/src/server/hosted-route";
 
 const headers = { "Cache-Control": "no-store" };
 
@@ -9,7 +10,7 @@ const headers = { "Cache-Control": "no-store" };
  * model's supported thinking levels. Reads bundled and locally saved
  * metadata; the existing connection catalogs still refresh independently.
  */
-export async function GET() {
+async function GET_unscoped() {
 	// This response already refreshes its catalog readers. Still publish connection
 	// status/authority changes, but don't invalidate the read that requested them.
 	await refreshConnectionCatalog(undefined, { notifyCatalogReaders: false });
@@ -17,9 +18,11 @@ export async function GET() {
 }
 
 /** Only this explicit action may contact pi.dev. The API Proxy guards it. */
-export async function POST() {
+async function POST_unscoped() {
 	let outcome;
 	try { outcome = await refreshModelCatalog(); }
 	catch { return Response.json({ error: "Model catalog refresh failed" }, { status: 502, headers }); }
 	return Response.json({ outcome, catalog: modelCatalogHttp() } satisfies ModelCatalogHttpRefreshResponse, { headers });
 }
+export const GET = withTenant(GET_unscoped);
+export const POST = withTenant(POST_unscoped);

@@ -18,9 +18,11 @@
  * (env always wins).
  */
 import { keyStatuses, providerKeyList } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function GET_unscoped() {
 	return Response.json({ keys: keyStatuses(), providers: providerKeyList() });
 }
+export const GET = withTenant(GET_unscoped);

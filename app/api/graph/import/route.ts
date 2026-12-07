@@ -30,6 +30,7 @@ import {
 	ProviderKeyMissingError,
 	type EmissionStats,
 } from "@/src/core";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +82,7 @@ async function readNotesFile(file: File): Promise<NotesFile> {
 	}
 }
 
-export async function POST(request: Request) {
+async function POST_unscoped(request: Request) {
 	let form: FormData;
 	try {
 		form = await readBoundedFormData(request, MAX_IMPORT_BODY_BYTES);
@@ -143,3 +144,4 @@ export async function POST(request: Request) {
 	await Promise.all(workers);
 	return Response.json({ results });
 }
+export const POST = withTenant(POST_unscoped);

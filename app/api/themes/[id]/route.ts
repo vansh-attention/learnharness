@@ -7,10 +7,11 @@
 
 import { ACTIVE_BRAND, isBuiltinThemeId } from "@/src/core";
 import { readSettingsRecord, themeStore, writeSettingsRecord } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export async function DELETE(_request: Request, ctx: { params: Promise<{ id: string }> }) {
+async function DELETE_unscoped(_request: Request, ctx: { params: Promise<{ id: string }> }) {
 	// BRAND PACKS: a branded build's look belongs to the pack.
 	if (ACTIVE_BRAND) return Response.json({ error: "themes are set by the brand pack in this build" }, { status: 403 });
 	const { id } = await ctx.params;
@@ -24,3 +25,4 @@ export async function DELETE(_request: Request, ctx: { params: Promise<{ id: str
 	}
 	return Response.json({ theme });
 }
+export const DELETE = withTenant(DELETE_unscoped);

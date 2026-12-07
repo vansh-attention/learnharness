@@ -17,10 +17,11 @@
  */
 
 import { effectivePromptSegments, readSettingsRecord } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function GET_unscoped() {
 	const switches = readSettingsRecord()?.agent?.prompts ?? {};
 	return Response.json({
 		prober: effectivePromptSegments("prober", switches),
@@ -28,3 +29,4 @@ export async function GET() {
 		practice: effectivePromptSegments("practice", switches),
 	});
 }
+export const GET = withTenant(GET_unscoped);

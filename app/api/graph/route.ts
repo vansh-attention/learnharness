@@ -1,4 +1,5 @@
 import { graphView } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 /**
  * The home graph view's data endpoint (W4; vision §1 "Home page") — thin
@@ -8,6 +9,7 @@ import { graphView } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function GET_unscoped() {
 	return Response.json(graphView());
 }
+export const GET = withTenant(GET_unscoped);

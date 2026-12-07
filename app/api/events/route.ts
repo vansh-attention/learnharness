@@ -7,9 +7,11 @@
  * wrapper (the import law; tests drive the seam directly).
  */
 import { eventsResponse } from "@/src/server";
+import { withTenant } from "@/src/server/hosted-route";
 
 export const dynamic = "force-dynamic";
 
-export function GET(): Response {
+function GET_unscoped(): Response {
 	return eventsResponse();
 }
+export const GET = withTenant(GET_unscoped);
