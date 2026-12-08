@@ -299,8 +299,12 @@ function writeSourceMap(map: Record<string, NotesSource>): void {
 // the cleanup removes (owner doctrine — nothing reads them, nothing writes
 // them, a stale file lying around is a lie). ────────────────────────────────
 {
-	const graphDir = path.dirname(LEDGER_FILES.nodes);
-	for (const legacy of ["edges.jsonl", "events.jsonl"]) {
+	// Hosted mode (2026-12-08): per-user paths need a signed-in user, and this
+	// module loads before any request has one. Hosted user folders never held
+	// these pre-hosted ledgers, so there is nothing to purge there.
+	let graphDir = "";
+	try { graphDir = path.dirname(LEDGER_FILES.nodes); } catch { /* no user in scope (hosted) */ }
+	for (const legacy of graphDir ? ["edges.jsonl", "events.jsonl"] : []) {
 		// Runtime user records are not assets for instrumentation's build trace.
 		const file = path.join(/* turbopackIgnore: true */ graphDir, legacy);
 		try {
