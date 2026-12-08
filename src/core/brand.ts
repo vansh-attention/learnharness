@@ -1,8 +1,8 @@
 /**
  * BRAND PACKS (college brand wave, 2026-11-28): one folder per college under
  * brands/<id>/ — brand.json + logo.svg (+ optional hero image) — selected at
- * BUILD time with STUDY_BRAND=<id> (unset = the base "study" pack;
- * "none" = branding off, the dormant theme picker returns). The build step
+ * BUILD time with STUDY_BRAND=<id> (unset = the "iim-mumbai" pack, see
+ * DEFAULT_SELECTED_BRAND_ID; "study" = the base pack; "none" = branding off, the dormant theme picker returns). The build step
  * (scripts/brand/generate.mjs) validates the pack with parseBrand and emits
  * the generated modules the app reads. Pure and browser-safe.
  *
@@ -20,8 +20,12 @@ export const PRODUCT_NAME = "Study";
 
 /** STUDY_BRAND value that turns branding off (development only). */
 export const BRAND_NONE = "none";
-/** STUDY_BRAND default: the base pack. */
+/** The base pack: the neutral template `npm run brand:new` copies. */
 export const DEFAULT_BRAND_ID = "study";
+/** STUDY_BRAND default when unset (owner, 2026-12-08, feat/hosted-mode):
+ *  the IIM Mumbai workshop look for every build. The base pack stays the
+ *  template for new colleges; STUDY_BRAND=study still selects it. */
+export const DEFAULT_SELECTED_BRAND_ID = "iim-mumbai";
 
 /** The three font roles a pack assigns (any Google Fonts family). */
 export interface BrandFonts {

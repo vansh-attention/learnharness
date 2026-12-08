@@ -117,10 +117,11 @@ describe("brand helpers", () => {
 });
 
 describe("brand generation", () => {
-	it("selects the explicit id, then STUDY_BRAND, then the base pack", () => {
+	it("selects the explicit id, then STUDY_BRAND, then the default IIM Mumbai look", () => {
 		assert.equal(generate.selectedBrandId(["northfield"], { STUDY_BRAND: "x" } as unknown as NodeJS.ProcessEnv), "northfield");
 		assert.equal(generate.selectedBrandId([], { STUDY_BRAND: " none " } as unknown as NodeJS.ProcessEnv), "none");
-		assert.equal(generate.selectedBrandId([], {} as NodeJS.ProcessEnv), "study");
+		assert.equal(generate.selectedBrandId([], { STUDY_BRAND: "study" } as unknown as NodeJS.ProcessEnv), "study", "the base pack is still selectable");
+		assert.equal(generate.selectedBrandId([], {} as NodeJS.ProcessEnv), "iim-mumbai");
 	});
 
 	it("emits every output for a pack", () => {

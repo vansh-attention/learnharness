@@ -1,7 +1,8 @@
 // BRAND GENERATION (college brand wave, 2026-11-28): turn the selected brand
 // pack into the generated files the app reads. Runs before dev, build, test
 // and typecheck (package.json). Selection: STUDY_BRAND=<id> (unset = the
-// base "study" pack; "none" = branding off, the dormant theme picker).
+// "iim-mumbai" pack, DEFAULT_SELECTED_BRAND_ID; "study" = the base pack;
+// "none" = branding off, the dormant theme picker).
 //
 // Outputs (all gitignored, rewritten every run):
 //   src/core/brand-active.generated.ts  ACTIVE_BRAND (typed pack | null)
@@ -19,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
-import { BRAND_HERO_FILES, BRAND_NONE, DEFAULT_BRAND_ID, brandRadii, parseBrand, PRODUCT_NAME } from "../../src/core/brand.ts";
+import { BRAND_HERO_FILES, BRAND_NONE, DEFAULT_SELECTED_BRAND_ID, brandRadii, parseBrand, PRODUCT_NAME } from "../../src/core/brand.ts";
 import { themeVars } from "../../src/core/themes.ts";
 import { renderIco, renderPng } from "../icon-render.mjs";
 
@@ -44,10 +45,10 @@ export function googleFontData() {
 	return require("next/dist/compiled/@next/font/dist/google/font-data.json");
 }
 
-/** The STUDY_BRAND selection: explicit arg > env > the base pack. */
+/** The STUDY_BRAND selection: explicit arg > env > the default look. */
 export function selectedBrandId(argv = process.argv.slice(2), env = process.env) {
 	const raw = (argv[0] ?? env.STUDY_BRAND ?? "").trim();
-	return raw === "" ? DEFAULT_BRAND_ID : raw;
+	return raw === "" ? DEFAULT_SELECTED_BRAND_ID : raw;
 }
 
 /** Read + validate brands/<id>/. Throws with a message naming the problem. */

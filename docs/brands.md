@@ -17,7 +17,8 @@ Three packs ship:
 
 | Command | Result |
 |---|---|
-| `npm run dev` / `npm run build` | The base `study` pack |
+| `npm run dev` / `npm run build` | The `iim-mumbai` pack (the default look) |
+| `STUDY_BRAND=study npm run dev` | The base `study` pack (still the template for `npm run brand:new`) |
 | `STUDY_BRAND=northfield npm run dev` | The `northfield` pack |
 | `STUDY_BRAND=none npm run dev` | Branding off: the old theme picker returns (development only) |
 
