@@ -12,7 +12,12 @@ function runtime(): Runtime {
 	return global[KEY] ??= { listeners: new Map() };
 }
 export function configureWebSubscriptionRuntime(request: NonNullable<Runtime["request"]>): void { runtime().request = request; }
+/** HOSTED MODE (STUDY_HOSTED=1, 2026-12-08): off. The web owner and both
+ * agent bridges hold one login per process, so on a multi-user server one
+ * user's ChatGPT/Copilot/Grok connection would be every user's. Per-user
+ * subscriptions are a later phase; until then hosted fails closed here. */
 export function webSubscriptionsEnabled(): boolean {
+	if (process.env.STUDY_HOSTED === "1") return false;
 	return process.env.LH_DESKTOP_SERVER !== "1" && !process.env.LH_DESKTOP_API_SECRET && !!runtime().request;
 }
 export function onWebSubscriptionPacket(channel: SubscriptionRuntimeChannel, listener: (packet: SubscriptionRuntimePacket) => void): void {

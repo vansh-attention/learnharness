@@ -28,8 +28,9 @@ import {
 	unregisterLiveAgent,
 } from "./jobs.ts";
 import { runPiTurn } from "./pi/ui-stream.ts";
-import { setFileAccessPolicy } from "../agent/tools/file-access.ts";
-import { fileAccessPolicy } from "./file-access.ts";
+import { setFileAccessPolicy, setSourceHome } from "../agent/tools/file-access.ts";
+import { fileAccessPolicy, hostedSourceHome } from "./file-access.ts";
+import { HOSTED } from "./tenant.ts";
 import { collectToolCallIds } from "./pi/call-ids.ts";
 import { providerEventNote } from "../agent/provider-events.ts";
 import { effectiveSettings, stores } from "./stores.ts";
@@ -196,6 +197,8 @@ setJobRespawn((jobId) => void jobRunner.runJob(jobId));
 // built in this composition root, so the seam is installed here — the
 // tools read it fresh per call (allowed folders + the app's private paths).
 setFileAccessPolicy(fileAccessPolicy);
+// Hosted: relative paths resolve inside the signed-in user's uploads/.
+if (HOSTED) setSourceHome(hostedSourceHome);
 
 /** The route-facing entry: parse {chatId, input} and run one turn. */
 export async function handleChatRequest(

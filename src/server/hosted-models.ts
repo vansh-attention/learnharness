@@ -10,11 +10,14 @@
 import { configureModelScope } from "../agent/models.ts";
 import { CUSTOM_AUTH_BINDING } from "../core/custom-provider-auth.ts";
 import { authStore } from "../store/auth.ts";
+import { safeFetch } from "../agent/tools/safe-fetch.ts";
 import { currentTenant, HOSTED } from "./tenant.ts";
 
 if (HOSTED) {
 	configureModelScope({
 		key: () => currentTenant()?.userId,
 		env: (name) => (name === CUSTOM_AUTH_BINDING || !currentTenant() ? undefined : authStore.authVars()[name]),
+		// The custom endpoint's base URL is user-supplied: public addresses only.
+		customFetch: (input, init) => safeFetch(String(input instanceof Request ? input.url : input), init),
 	});
 }

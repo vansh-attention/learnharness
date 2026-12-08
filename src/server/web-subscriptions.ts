@@ -93,6 +93,8 @@ export function createWebSubscriptionOwner(options: {
 		close() { actions.clear(); chatgpt.close(); native.close(); },
 	};
 }
+/** One owner per process, bound to the first caller's credential folder.
+ * Hosted mode never reaches it: webSubscriptionsEnabled() is false there. */
 export function webSubscriptionOwner() {
 	if (!webSubscriptionsEnabled()) throw new Error("Web subscription controls are unavailable in desktop-owned mode.");
 	const state = registry();

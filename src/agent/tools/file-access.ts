@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 /** Learner-source policy seam, based on lickbot's #157. The server supplies
@@ -17,13 +18,32 @@ export interface ResolvedFileAccessPolicy {
 }
 
 const OPEN_POLICY: FileAccessPolicy = { restricted: false, folders: [] };
-let currentPolicy: () => FileAccessPolicy = () => OPEN_POLICY;
+let currentPolicy: (() => FileAccessPolicy) | undefined;
+let currentHome: (() => string) | undefined;
+
+/** HOSTED MODE (STUDY_HOSTED=1): the defaults below are the open policy and
+ *  the SERVER's home folder, so a hosted process with nothing installed
+ *  refuses instead (the server installs the user's uploads/ folder). */
+function hostedProcess(): boolean {
+	return process.env.STUDY_HOSTED === "1";
+}
 
 export function setFileAccessPolicy(provider: () => FileAccessPolicy): void { currentPolicy = provider; }
 
+/** Where relative, `~` and omitted paths resolve. Default: the learner's
+ *  home. Hosted: the signed-in user's uploads/ folder (server-installed). */
+export function setSourceHome(provider: () => string): void { currentHome = provider; }
+export function sourceHome(): string {
+	if (currentHome) return currentHome();
+	if (hostedProcess()) throw new Error("File access is not configured on this server.");
+	return os.homedir();
+}
+
 export function fileAccessPolicy(): FileAccessPolicy {
+	if (!currentPolicy && hostedProcess()) throw new Error("File access is not configured on this server.");
+	const provider = currentPolicy ?? (() => OPEN_POLICY);
 	let policy: FileAccessPolicy;
-	try { policy = currentPolicy(); }
+	try { policy = provider(); }
 	catch { throw new Error("File-access configuration error: preferences cannot be read. Repair File access in Settings → Agent → Tools."); }
 	if (policy?.error) throw new Error(policy.error);
 	if (!policy || typeof policy.restricted !== "boolean" || !Array.isArray(policy.folders) || policy.folders.some((folder) => typeof folder !== "string" || !path.isAbsolute(folder) || folder.includes("\0"))) {

@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { FILES } from "../../../config.ts";
-import { comparisonPath, guardSourcePath, isWithin, realSourcePath as realOrMissing, resolvePolicy, type ResolvedFileAccessPolicy } from "./file-access.ts";
+import { comparisonPath, guardSourcePath, isWithin, realSourcePath as realOrMissing, resolvePolicy, sourceHome, type ResolvedFileAccessPolicy } from "./file-access.ts";
 
 /**
  * Shared plumbing for the learner-filesystem tools (ls / find / grep) —
@@ -176,14 +176,17 @@ function checkedSourcePath(absolute: string, denied: (absolute: string) => boole
 	return real;
 }
 
-/** Relative/absent → home; leading ~ expands, ~user stays literal. Return
+/** Relative/absent → the source home (the learner's home; hosted: their
+ *  uploads/ folder); leading ~ expands to it, ~user stays literal. Return
  *  the CHECKED canonical location for IO, not an unchecked symlink alias.
+ *  The sensitive-location denials always judge against the REAL home.
  *  These path checks are not protection against a hostile concurrent OS user. */
 export function resolveSourcePath(p?: string, policy?: ResolvedFileAccessPolicy): string {
 	const home = os.homedir();
-	const resolved = !p ? home : p === "~" || p.startsWith("~/") || p.startsWith(`~${path.sep}`)
-		? path.join(home, p.slice(1))
-		: path.resolve(home, p);
+	const base = sourceHome();
+	const resolved = !p ? base : p === "~" || p.startsWith("~/") || p.startsWith(`~${path.sep}`)
+		? path.join(base, p.slice(1))
+		: path.resolve(base, p);
 	return guardSourcePath(checkedSourcePath(resolved, sourcePathCheck(home)), policy);
 }
 

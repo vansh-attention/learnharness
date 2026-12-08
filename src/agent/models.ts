@@ -96,6 +96,9 @@ export interface ModelScope {
 	key(): string | undefined;
 	/** That user's saved value for one provider env var name. */
 	env(name: string): string | undefined;
+	/** Fetch for the custom endpoint's model calls (hosted: public addresses
+	 *  only, so a user-supplied base URL cannot reach the server's network). */
+	customFetch?: typeof fetch;
 }
 const SCOPE_KEY = Symbol.for("lh.model-scope");
 const TENANT_COLLECTIONS_KEY = Symbol.for("lh.model-tenant-collections");
@@ -342,10 +345,11 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
 					? clampThinkingLevel(currentModel, thinkingPreference)
 					: defaultThinkingLevel(currentModel);
 				const customModel = permitImages(currentModel);
+				const customFetch = scopeGlobal[SCOPE_KEY]?.customFetch;
 				return current.streamSimple(
 					customModel,
 					context,
-					{ ...requestOptions, reasoning: currentLevel === "off" ? undefined : currentLevel },
+					{ ...requestOptions, reasoning: currentLevel === "off" ? undefined : currentLevel, ...(customFetch ? { fetch: customFetch } : {}) },
 				);
 			}
 			const purpose = typeof background === "function" ? background : () => background;

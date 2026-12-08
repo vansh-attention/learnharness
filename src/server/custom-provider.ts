@@ -15,6 +15,8 @@ import { CustomBodyLimitError, readBoundedJson } from "./custom-provider-body.ts
 import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
 import { customBindingMatches } from "../core/custom-provider-auth.ts";
 import { customAuthState, customKeyAuthorized } from "./custom-provider-auth.ts";
+import { safeFetch } from "../agent/tools/safe-fetch.ts";
+import { HOSTED } from "./tenant.ts";
 import {
 	CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW,
 	CUSTOM_MODEL_DEFAULT_MAX_TOKENS,
@@ -136,7 +138,9 @@ export async function discoverModels(baseUrl: string, apiKey?: string): Promise<
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), 15_000);
 	try {
-		const res = await fetch(`${base}/models`, {
+		// Hosted: a user-supplied URL must not reach the server's loopback, LAN
+		// or cloud metadata (169.254.169.254) — public addresses only.
+		const res = await (HOSTED ? safeFetch : fetch)(`${base}/models`, {
 			headers: key ? { authorization: `Bearer ${key}` } : {},
 			signal: controller.signal,
 			redirect: "manual",

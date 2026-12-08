@@ -226,4 +226,124 @@ describe("hosted mode", () => {
 		assert.equal(result.b.refusal, null);
 		assert.equal(result.b.began, true, "same chat id, different user: independent");
 	});
+
+	// ── Security pass (2026-12-08): subscriptions, Claude Code, file tools, SSRF ──
+
+	it("switches web subscriptions off, so no shared login owner is ever built", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-"));
+		const result = hosted(dir, `
+			const subs = await import(${mod("src", "server", "web-subscriptions.ts")});
+			const http = await import(${mod("src", "server", "web-subscription-http.ts")});
+			const { chatGPTRequest } = await import(${mod("src", "agent", "chatgpt-bridge.ts")});
+			const { subscriptionRequest } = await import(${mod("src", "agent", "subscription-bridge.ts")});
+			const alice = tenant.tenantFor(config.SHARED_DATA_ROOT, "alice");
+			let ownerThrows = false;
+			try { tenant.runAsTenant(alice, () => subs.webSubscriptionOwner()); } catch { ownerThrows = true; }
+			const headers = { "x-learnharness-subscriptions": "1", origin: "http://localhost:3000", host: "localhost:3000" };
+			const status = await tenant.runAsTenant(alice, () => http.subscriptionControlsResponse(new Request("http://localhost:3000/api/subscriptions", { headers })));
+			const control = await tenant.runAsTenant(alice, () => http.subscriptionControlsResponse(new Request("http://localhost:3000/api/subscriptions", { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ providerId: "chatgpt", op: "login" }) })));
+			const browser = await tenant.runAsTenant(alice, () => http.subscriptionBrowserResponse(new Request("http://localhost:3000/api/subscriptions/browser?id=00000000-0000-0000-0000-000000000000", { headers })));
+			const chatgpt = await tenant.runAsTenant(alice, () => chatGPTRequest("status").then(() => "resolved", () => "rejected"));
+			const native = await tenant.runAsTenant(alice, () => subscriptionRequest("snapshot").then(() => "resolved", () => "rejected"));
+			console.log(JSON.stringify({ enabled: subs.webSubscriptionsEnabled(), ownerThrows, status: status.status, control: control.status, browser: browser.status, chatgpt, native }));
+		`) as Record<string, unknown>;
+		assert.equal(result.enabled, false);
+		assert.equal(result.ownerThrows, true, "the process-wide owner must never be created in hosted mode");
+		assert.equal(result.status, 404);
+		assert.equal(result.control, 404, "no login can be started");
+		assert.equal(result.browser, 404);
+		assert.equal(result.chatgpt, "rejected", "model calls cannot lease a ChatGPT token");
+		assert.equal(result.native, "rejected", "model calls cannot lease a Copilot/Grok token");
+	});
+
+	it("keeps Claude Code off even when a user's settings turn it on", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-"));
+		const result = hosted(dir, `
+			const { settingsStore } = await import(${mod("src", "store", "settings.ts")});
+			const cc = await import(${mod("src", "server", "claude-code-config.ts")});
+			const alice = tenant.tenantFor(config.SHARED_DATA_ROOT, "alice");
+			const out = tenant.runAsTenant(alice, () => {
+				settingsStore.writeSettings({ version: 1, claudeCode: { enabled: true } });
+				return { stored: settingsStore.readSettings()?.claudeCode?.enabled ?? null, enabled: cc.claudeCodeEnabled(), available: cc.claudeCodeAvailable() };
+			});
+			console.log(JSON.stringify(out));
+		`) as { stored: boolean | null; enabled: boolean; available: boolean };
+		assert.equal(result.stored, true, "the setting itself was saved");
+		assert.equal(result.enabled, false);
+		assert.equal(result.available, false);
+		const route = fs.readFileSync(path.join(REPO_ROOT, "app", "api", "claude-code", "route.ts"), "utf8");
+		assert.match(route, /if \(process\.env\.STUDY_HOSTED === "1"\) return Response\.json\(\{ error: "Claude Code is not available on the hosted site\." \}, \{ status: 404 \}\)/);
+	});
+
+	it("confines file tools to the signed-in user's uploads/ folder", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-"));
+		const result = hosted(dir, `
+			const fs = await import("node:fs");
+			const path = await import("node:path");
+			const os = await import("node:os");
+			const access = await import(${mod("src", "agent", "tools", "file-access.ts")});
+			const serverAccess = await import(${mod("src", "server", "file-access.ts")});
+			const shared = await import(${mod("src", "agent", "tools", "fs-shared.ts")});
+			const alice = tenant.tenantFor(config.SHARED_DATA_ROOT, "alice");
+			const bob = tenant.tenantFor(config.SHARED_DATA_ROOT, "bob");
+			const outcome = (fn) => { try { return { path: fn() }; } catch { return { denied: true }; } };
+			// Nothing installed yet: hosted refuses instead of the open home policy.
+			const unwired = outcome(() => tenant.runAsTenant(alice, () => shared.resolveSourcePath("notes.txt")));
+			access.setFileAccessPolicy(serverAccess.fileAccessPolicy);
+			access.setSourceHome(serverAccess.hostedSourceHome);
+			const aliceUploads = tenant.runAsTenant(alice, () => serverAccess.hostedSourceHome());
+			const bobUploads = tenant.runAsTenant(bob, () => serverAccess.hostedSourceHome());
+			fs.writeFileSync(path.join(aliceUploads, "notes.txt"), "alice");
+			fs.writeFileSync(path.join(bobUploads, "secret.txt"), "bob");
+			const outside = fs.mkdtempSync(path.join(os.tmpdir(), "study-outside-"));
+			fs.writeFileSync(path.join(outside, "x.txt"), "x");
+			fs.symlinkSync(outside, path.join(aliceUploads, "escape"), "junction");
+			const asAlice = (p) => outcome(() => tenant.runAsTenant(alice, () => shared.resolveSourcePath(p)));
+			const notes = fs.realpathSync.native(path.join(aliceUploads, "notes.txt"));
+			const policy = tenant.runAsTenant(alice, () => serverAccess.fileAccessPolicy());
+			console.log(JSON.stringify({
+				unwired,
+				policy, aliceUploads,
+				relative: asAlice("notes.txt"), tilde: asAlice("~/notes.txt"), absolute: asAlice(path.join(aliceUploads, "notes.txt")), empty: asAlice(undefined),
+				notes, uploadsReal: fs.realpathSync.native(aliceUploads),
+				home: asAlice(os.homedir()), outside: asAlice(path.join(outside, "x.txt")), dotdot: asAlice("../auth.json"),
+				bob: asAlice(path.join(bobUploads, "secret.txt")), symlink: asAlice("escape/x.txt"),
+				noUser: outcome(() => shared.resolveSourcePath("notes.txt")),
+			}));
+		`) as Record<"unwired" | "relative" | "tilde" | "absolute" | "empty" | "home" | "outside" | "dotdot" | "bob" | "symlink" | "noUser", { path?: string; denied?: boolean }> & { policy: { restricted: boolean; folders: string[] }; aliceUploads: string; notes: string; uploadsReal: string };
+		assert.equal(result.unwired.denied, true, "an unwired hosted process must not fall back to the server's home");
+		assert.deepEqual(result.policy, { restricted: true, folders: [result.aliceUploads] }, "user preferences are ignored");
+		assert.equal(result.relative.path, result.notes, "relative paths resolve inside uploads/");
+		assert.equal(result.tilde.path, result.notes, "~ is the user's uploads/, not the server's home");
+		assert.equal(result.absolute.path, result.notes);
+		assert.equal(result.empty.path, result.uploadsReal);
+		for (const name of ["home", "outside", "dotdot", "bob", "symlink", "noUser"] as const) {
+			assert.equal(result[name].denied, true, `${name} must be refused`);
+		}
+		const handler = fs.readFileSync(path.join(REPO_ROOT, "src", "server", "chat-handler.ts"), "utf8");
+		assert.match(handler, /setFileAccessPolicy\(fileAccessPolicy\);/);
+		assert.match(handler, /if \(HOSTED\) setSourceHome\(hostedSourceHome\);/, "the composition root installs the uploads/ home");
+	});
+
+	it("keeps the custom endpoint off the server's own network", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-"));
+		const result = hosted(dir, `
+			const http = await import("node:http");
+			let hits = 0;
+			const server = http.createServer((req, res) => { hits++; res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ data: [{ id: "m" }] })); });
+			await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+			const base = "http://127.0.0.1:" + server.address().port + "/v1";
+			const cp = await import(${mod("src", "server", "custom-provider.ts")});
+			const alice = tenant.tenantFor(config.SHARED_DATA_ROOT, "alice");
+			const discovery = await tenant.runAsTenant(alice, () => cp.discoverModels(base));
+			const scope = globalThis[Symbol.for("lh.model-scope")];
+			const modelCall = await scope.customFetch(base + "/chat/completions", { method: "POST", body: "{}" }).then(() => "reached", (e) => String(e.message));
+			server.closeAllConnections(); server.close();
+			console.log(JSON.stringify({ discovery, modelCall, hits, hasCustomFetch: typeof scope.customFetch === "function" }));
+		`) as { discovery: { ok: boolean }; modelCall: string; hits: number; hasCustomFetch: boolean };
+		assert.equal(result.discovery.ok, false, "discovery must not reach loopback");
+		assert.equal(result.hasCustomFetch, true);
+		assert.match(result.modelCall, /private or local address/, "model calls must not reach loopback");
+		assert.equal(result.hits, 0, "the local server never received a request");
+	});
 });
