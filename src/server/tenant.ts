@@ -26,6 +26,11 @@ export interface Tenant {
 /** True when this server is the public multi-user build. Read once. */
 export const HOSTED = process.env.STUDY_HOSTED === "1";
 
+/** The Study MCP server (owner, 2026-12-08): hosted only, and off unless the
+ *  server sets STUDY_MCP=1. When on, any signed-in user can connect their own
+ *  Claude (OAuth) and read only their own data. */
+export const MCP_ENABLED = HOSTED && process.env.STUDY_MCP === "1";
+
 const anchor = globalThis as typeof globalThis & { __studyTenantScope?: AsyncLocalStorage<Tenant> };
 const scope = (anchor.__studyTenantScope ??= new AsyncLocalStorage<Tenant>());
 

@@ -13,16 +13,68 @@ import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
+import { jwt } from "better-auth/plugins";
+import { mcp } from "@better-auth/mcp";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { SHARED_DATA_ROOT } from "../../config.ts";
-import { isTenantId, tenantFor, type Tenant } from "./tenant.ts";
+import { isTenantId, tenantFor, MCP_ENABLED, type Tenant } from "./tenant.ts";
 
 /** Required environment for the hosted build. Missing values stop startup. */
 const REQUIRED_ENV = ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] as const;
 
+/** The one OAuth scope the Study MCP server grants: read the user's own data. */
+export const MCP_SCOPE = "study:read";
+/** Standard OAuth scope for a refresh token: the connection lasts until the
+ *  user disconnects it in Settings, which deletes the refresh tokens (owner
+ *  2026-12-08), instead of asking them to reconnect every hour. */
+export const MCP_OFFLINE_SCOPE = "offline_access";
+
+/** The MCP endpoint's canonical resource URL (RFC 8707): tokens are bound to it. */
+export function mcpResourceUrl(env: NodeJS.ProcessEnv = process.env): string {
+	return `${(env.BETTER_AUTH_URL ?? "").replace(/\/+$/, "")}/api/mcp`;
+}
+
+function loopbackHost(hostname: string): boolean {
+	return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
 export function hostedAuthConfigProblems(env: NodeJS.ProcessEnv = process.env): string[] {
 	const problems = REQUIRED_ENV.filter((name) => !env[name]).map((name) => `${name} is not set`);
 	if (env.BETTER_AUTH_SECRET && env.BETTER_AUTH_SECRET.length < 32) problems.push("BETTER_AUTH_SECRET must be at least 32 characters");
+	if (env.STUDY_MCP === "1" && env.BETTER_AUTH_URL) {
+		// OAuth tokens for the MCP server travel only over https (loopback excepted, for local testing).
+		let url: URL | undefined;
+		try { url = new URL(env.BETTER_AUTH_URL); } catch { problems.push("BETTER_AUTH_URL is not a valid URL"); }
+		if (url && url.protocol !== "https:" && !(url.protocol === "http:" && loopbackHost(url.hostname))) {
+			problems.push("STUDY_MCP=1 needs an https BETTER_AUTH_URL (plain http only on localhost)");
+		}
+	}
 	return problems;
+}
+
+/** The MCP sign-in server (owner, 2026-12-08): Better Auth's MCP plugin turns
+ *  the Google sign-in into an OAuth 2.1 authorization server for the Study MCP
+ *  endpoint. Clients identify themselves with a Client ID Metadata Document
+ *  (what claude.ai prefers; fetched with the plugin's public-address-only
+ *  transport) or, as a fallback, open Dynamic Client Registration. Neither
+ *  grants anything: every token still needs the user's own sign-in and their
+ *  Allow on /connect. Read-only by construction: study:read is the only data scope (offline_access
+ *  only adds a refresh token). */
+function mcpPlugins(): NonNullable<BetterAuthOptions["plugins"]> {
+	return [
+		jwt(),
+		mcp({
+			loginPage: "/sign-in",
+			consentPage: "/connect",
+			resource: mcpResourceUrl(),
+			scopes: [MCP_SCOPE, MCP_OFFLINE_SCOPE],
+			clientRegistrationDefaultScopes: [MCP_SCOPE, MCP_OFFLINE_SCOPE],
+			allowDynamicClientRegistration: true,
+			allowUnauthenticatedClientRegistration: true,
+		}),
+		cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+	];
 }
 
 function options(): BetterAuthOptions {
@@ -45,6 +97,7 @@ function options(): BetterAuthOptions {
 		},
 		session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
 		advanced: { useSecureCookies: process.env.BETTER_AUTH_URL?.startsWith("https://") ?? false },
+		...(MCP_ENABLED ? { plugins: mcpPlugins() } : {}),
 	};
 }
 

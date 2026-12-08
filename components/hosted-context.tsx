@@ -9,12 +9,23 @@
 import { createContext, useContext } from "react";
 
 const HostedContext = createContext(false);
+const McpContext = createContext(false);
 
-export function HostedProvider({ value, children }: { value: boolean; children: React.ReactNode }) {
-	return <HostedContext.Provider value={value}>{children}</HostedContext.Provider>;
+/** `mcp`: the Study MCP server is on (hosted + STUDY_MCP=1, 2026-12-08). */
+export function HostedProvider({ value, mcp = false, children }: { value: boolean; mcp?: boolean; children: React.ReactNode }) {
+	return (
+		<HostedContext.Provider value={value}>
+			<McpContext.Provider value={value && mcp}>{children}</McpContext.Provider>
+		</HostedContext.Provider>
+	);
 }
 
 /** True on the hosted (multi-user) site. */
 export function useHosted(): boolean {
 	return useContext(HostedContext);
+}
+
+/** True when users can connect their own Claude to this site (MCP). */
+export function useMcpEnabled(): boolean {
+	return useContext(McpContext);
 }

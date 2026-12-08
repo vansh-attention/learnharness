@@ -66,3 +66,8 @@ export { claudeCodeInstallationResponse } from "./claude-code.ts";
 // No import side effects; the boot sync lives in stores.ts.
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
+// The Study MCP server (hosted, STUDY_MCP=1; owner 2026-12-08): the
+// token-checked endpoint and the OAuth discovery documents. 404 when off.
+export { mcpEndpoint, mcpMethodNotAllowed, protectedResourceMetadata, authorizationServerMetadata, mcpConnectionsGet, mcpConnectionsDelete } from "./mcp/http.ts";
+export { MCP_ENABLED } from "./tenant.ts";
+export { pageTenant, withTenant } from "./hosted-route.ts";

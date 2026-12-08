@@ -38,7 +38,8 @@ import {
 import { SettingsGroup } from "./controls.tsx";
 import { SubscriptionConnections } from "./subscription-connections.tsx";
 import { ClaudeCodeInstallationStatus } from "./claude-code-status.tsx";
-import { useHosted } from "@/components/hosted-context";
+import { useHosted, useMcpEnabled } from "@/components/hosted-context";
+import { ClaudeConnector } from "./claude-connector.tsx";
 import { ProviderMenuList } from "./model-menu.tsx";
 import { useInteractionLayer, useInteractionLayers, useOptionalInteractionLayers } from "@/components/interaction-layers";
 import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
@@ -384,6 +385,8 @@ export function KeysSection({
 }) {
 	/** Hosted site: subscriptions and the Claude Code CLI are off server-side. */
 	const hosted = useHosted();
+	/** Hosted + STUDY_MCP=1: users can connect their own Claude to read their data. */
+	const mcp = useMcpEnabled();
 	const [statuses, setStatuses] = useState<AuthKeyStatus[] | null>(null);
 	const [providers, setProviders] = useState<ProviderKeyInfo[] | undefined>(undefined);
 	const [loading, setLoading] = useState(true);
@@ -599,6 +602,10 @@ export function KeysSection({
 
 			{!hosted && <SettingsGroup label="External CLI" testid="group-external-cli">
 				<ClaudeCodeInstallationStatus />
+			</SettingsGroup>}
+
+			{mcp && <SettingsGroup label="Connect to Claude" testid="group-claude-connector">
+				<ClaudeConnector />
 			</SettingsGroup>}
 
 			{(["Dictation", "Search"] as const).map((label) => <SettingsGroup key={label} label={label} testid={label === "Dictation" ? "group-dictation" : "group-search"}>

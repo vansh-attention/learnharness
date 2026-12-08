@@ -4,11 +4,17 @@
  * The hosted sign-in card (hosted mode, 2026-12-07): the brand's welcome and
  * one "Continue with Google" button. Google is the only sign-in (owner
  * decision); Better Auth runs the OAuth round trip and returns to "/".
+ *
+ * Connecting Claude (MCP, 2026-12-08): when this page was opened by the MCP
+ * sign-in, its URL carries a signed OAuth request; the OAuth provider client
+ * plugin sends it along with the Google sign-in, and after sign-in Better
+ * Auth continues that request (to /connect) instead of going home.
  */
 import { useState } from "react";
 import { createAuthClient } from "better-auth/react";
+import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 
-const authClient = createAuthClient();
+const authClient = createAuthClient({ plugins: [oauthProviderClient()] });
 
 export function SignInCard({ productName, college, greeting, tagline, heroSrc, logoSrc }: {
 	productName: string;

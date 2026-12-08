@@ -55,11 +55,13 @@ function cleanEnv(): NodeJS.ProcessEnv {
 }
 
 describe("hosted mode", () => {
-	it("exports every API route handler through withTenant (sign-in routes excepted)", () => {
+	it("exports every API route handler through withTenant (sign-in and MCP token routes excepted)", () => {
 		const unwrapped: string[] = [];
 		for (const file of routeFiles(path.join(REPO_ROOT, "app", "api"))) {
 			const rel = path.relative(REPO_ROOT, file).split(path.sep).join("/");
 			if (rel.startsWith("app/api/auth/")) continue;
+			// The MCP endpoint authenticates by OAuth access token, not cookie (tests/hosted-mcp.test.ts).
+			if (rel === "app/api/mcp/route.ts") continue;
 			const source = fs.readFileSync(file, "utf8");
 			for (const method of METHODS) {
 				const exported = new RegExp(`export (async )?function ${method}\\b|export const ${method}\\b|export \\{[^}]*\\b${method}\\b`).test(source);

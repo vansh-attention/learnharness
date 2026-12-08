@@ -64,7 +64,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 			{signedOut ? children : (<>
 			{/* The notification channel rides OUTSIDE everything: sidebar, dock,
 				 and pages all subscribe as the polls retire (push S3, 2026-10-02). */}
-			<HostedProvider value={process.env.STUDY_HOSTED === "1"}>
+			<HostedProvider value={process.env.STUDY_HOSTED === "1"} mcp={process.env.STUDY_MCP === "1"}>
 			<ServerEventsProvider>
 				<PluginsProvider>
 					<AppearanceProvider initialAppearance={appearance} initialTheme={theme}>
