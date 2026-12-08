@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { AssistantMessage, AssistantMessageEvent, StreamFunction } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { markUnadmittedUsage } from "./subscription-request-cycle.ts";
@@ -38,7 +39,12 @@ function drain(state: Pool): void {
 	}
 }
 function acquire(state: Pool, grant: Waiter["grant"]): () => void {
-	const waiter: Waiter = { state: "queued", grant };
+	// The grant runs from drain(), i.e. from whichever request released a
+	// permit, so it would inherit THAT request's async context: in hosted mode
+	// another user's tenant scope. Bind it to the context it was queued in
+	// (every AsyncLocalStorage store) so a queued request always runs as its
+	// own user.
+	const waiter: Waiter = { state: "queued", grant: AsyncLocalStorage.bind(grant) };
 	state.queue.push(waiter);
 	drain(state);
 	return () => {

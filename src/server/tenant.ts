@@ -31,6 +31,27 @@ export const HOSTED = process.env.STUDY_HOSTED === "1";
  *  Claude (OAuth) and read only their own data. */
 export const MCP_ENABLED = HOSTED && process.env.STUDY_MCP === "1";
 
+/** Hosted mode (owner, 2026-12-08): ONE server-wide cap on concurrent
+ *  background model requests, shared by every user, so no user's settings may
+ *  change it. Set by the server with STUDY_WORKER_CONCURRENCY; default 8. */
+const HOSTED_WORKER_CONCURRENCY_DEFAULT = 8;
+function parseWorkerConcurrency(raw: string | undefined): number | null {
+	const value = raw?.trim();
+	if (!value) return HOSTED_WORKER_CONCURRENCY_DEFAULT;
+	const parsed = /^\d+$/.test(value) ? Number(value) : NaN;
+	return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+export function hostedWorkerConcurrencyProblems(env: NodeJS.ProcessEnv = process.env): string[] {
+	return parseWorkerConcurrency(env.STUDY_WORKER_CONCURRENCY) === null
+		? ["STUDY_WORKER_CONCURRENCY must be a positive whole number (or unset for 8)"]
+		: [];
+}
+export function hostedWorkerConcurrency(env: NodeJS.ProcessEnv = process.env): number {
+	const value = parseWorkerConcurrency(env.STUDY_WORKER_CONCURRENCY);
+	if (value === null) throw new RangeError(hostedWorkerConcurrencyProblems(env)[0]);
+	return value;
+}
+
 const anchor = globalThis as typeof globalThis & { __studyTenantScope?: AsyncLocalStorage<Tenant> };
 const scope = (anchor.__studyTenantScope ??= new AsyncLocalStorage<Tenant>());
 

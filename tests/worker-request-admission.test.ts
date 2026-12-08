@@ -6,6 +6,7 @@ import { normalizeContext, type AssistantMessage, type AssistantMessageEvent, ty
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { configureWorkerRequestAdmission, createWorkerRequestScope, refreshWorkerRequestAdmission, workerRequestStream } from "../src/agent/worker-request-admission.ts";
 import { usageWasAdmitted } from "../src/agent/subscription-request-cycle.ts";
+import { currentTenant, runAsTenant, tenantFor } from "../src/server/tenant.ts";
 
 const key = Symbol.for("lh.worker-request-admission.pool.v1");
 const globals = globalThis as typeof globalThis & { [key]?: { active: number; limit: number; queue: unknown[] } };
@@ -64,6 +65,32 @@ test("default global capacity is eight, FIFO spans distinct wrappers, and wrappi
 	assert.equal(globals[key]?.active, 8);
 	for (const source of [...a.sources, ...b.sources]) finish(source);
 	await Promise.all(results);
+});
+
+test("a queued request runs as the user who queued it, not as the user whose request freed the permit", async () => {
+	// Hosted mode (security review 2026-12-08): the permit is handed over from
+	// the RELEASING request's async context. Without binding, bob's request ran
+	// in alice's tenant scope (her custom endpoint and key, her debug files).
+	configureWorkerRequestAdmission(() => 1);
+	const seen: (string | undefined)[] = [];
+	const sources: AssistantMessageEventStream[] = [];
+	const stream = workerRequestStream(() => {
+		seen.push(currentTenant()?.userId);
+		const source = new AssistantMessageEventStream(); sources.push(source); return source;
+	});
+	const as = (userId: string) => runAsTenant(tenantFor("/srv/study", userId), () => stream(model, context, {}));
+	const results = [as("alice"), as("bob"), as("carol")].map((request) => request.result());
+	await tick();
+	assert.deepEqual(seen, ["alice"]);
+	runAsTenant(tenantFor("/srv/study", "alice"), () => finish(sources[0]!));
+	await tick();
+	assert.deepEqual(seen, ["alice", "bob"], "bob's request runs as bob");
+	runAsTenant(tenantFor("/srv/study", "bob"), () => finish(sources[1]!));
+	await tick();
+	assert.deepEqual(seen, ["alice", "bob", "carol"], "the next one after that runs as carol, not as the releaser");
+	finish(sources[2]!);
+	await Promise.all(results);
+	configureWorkerRequestAdmission(() => 8);
 });
 
 test("live increase drains immediately; decrease does not cancel active streams", async () => {

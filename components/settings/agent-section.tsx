@@ -82,6 +82,7 @@ import { SettingsGroup, SettingsRow, SettingsMenuTrigger, SettingsSegmentedContr
 import { ModelMenuList, ThinkingMenuList } from "./model-menu";
 import { ChatGPTBackgroundAccess } from "./chatgpt-connection";
 import { NativeSubscriptionBackgroundAccess } from "./subscription-connections";
+import { useHosted } from "@/components/hosted-context";
 
 /** One slot's display identity — the tier's roster as the row hint rides
  *  with the resolved default (owner: the hint ALWAYS names the default). */
@@ -416,6 +417,9 @@ export function AgentSection({
 	const [openMenu, setOpenMenu] = useState<{ target: ModelSlotName | "search"; kind: "model" | "thinking" | "engine" | "cache" } | null>(null);
 	const [advancedModels, setAdvancedModels] = useState(false);
 	const [workerConcurrencyError, setWorkerConcurrencyError] = useState<string | null>(null);
+	// Hosted: the worker cap is the server's, shared by every user (owner,
+	// 2026-12-08), so no user may see or change it.
+	const hosted = useHosted();
 	const menuAnchorRef = useRef<HTMLSpanElement>(null);
 	const interactions = useInteractionLayers();
 
@@ -740,7 +744,7 @@ export function AgentSection({
 					);
 				})}
 				<ModelCatalogRefreshRow />
-				<SettingsRow
+				{!hosted && <SettingsRow
 					label="Concurrent worker requests"
 					hint="Maximum simultaneous background-worker model requests. Direct conversations are not limited."
 					testid="worker-request-concurrency-row"
@@ -773,7 +777,7 @@ export function AgentSection({
 						/>
 						{workerConcurrencyError && <p role="alert" className="text-xs text-error">{workerConcurrencyError}</p>}
 					</div>
-				</SettingsRow>
+				</SettingsRow>}
 			</SettingsGroup>
 
 			<SettingsGroup label="Tools" testid="group-tools">

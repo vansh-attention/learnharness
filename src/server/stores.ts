@@ -15,6 +15,7 @@ import { themeStore } from "../store/themes.ts";
 import { resolveSettings, type EffectiveSettings } from "../core/settings-resolution.ts";
 import { syncCustomProvider } from "./custom-provider.ts";
 import { configureWorkerRequestAdmission } from "../agent/worker-request-admission.ts";
+import { HOSTED, hostedWorkerConcurrency } from "./tenant.ts";
 /** The wired adapters. Satisfies core/graph.ts's GraphDeps structurally. */
 export const stores = {
 	chatStore,
@@ -40,7 +41,9 @@ export function effectiveSettings(): EffectiveSettings {
 }
 
 // Runtime policy is supplied at the composition root, never imported by agents.
-configureWorkerRequestAdmission(() => effectiveSettings().agent.workerRequestConcurrency);
+// Hosted mode: the pool is shared by every user, so its cap is the server's
+// (STUDY_WORKER_CONCURRENCY), never one user's setting (owner, 2026-12-08).
+configureWorkerRequestAdmission(() => HOSTED ? hostedWorkerConcurrency() : effectiveSettings().agent.workerRequestConcurrency);
 
 // Boot: register the custom endpoint (when configured) into piModels(); the
 // POST /api/custom-provider route re-syncs after every connect.

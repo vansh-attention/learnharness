@@ -7,7 +7,8 @@ export async function register() {
 			// settings, or a provider key every user would share.
 			const { hostedAuthConfigProblems } = await import("./src/server/hosted-auth.ts");
 			const { sealingSecretProblems } = await import("./src/store/sealed-file.ts");
-			const problems = [...hostedAuthConfigProblems(process.env), ...sealingSecretProblems(process.env)];
+			const { hostedWorkerConcurrencyProblems } = await import("./src/server/tenant.ts");
+			const problems = [...hostedAuthConfigProblems(process.env), ...sealingSecretProblems(process.env), ...hostedWorkerConcurrencyProblems(process.env)];
 			if (problems.length) throw new Error(`Hosted mode refuses to start: ${problems.join("; ")}`);
 			const { assertNoServerProviderKeys } = await import("./src/server/keys.ts");
 			assertNoServerProviderKeys();

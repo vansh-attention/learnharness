@@ -299,6 +299,9 @@ function withGoogleSignatureGuard(
  *  hardcodes OpenRouter's. */
 export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (() => boolean) = true, lifecycle?: ChatGPTDispatchLifecycle, cacheRetention?: () => CacheRetention | undefined): PiEngine {
 	const models: Models = piModels();
+	// Hosted mode: the user this engine was built for. Every request it sends
+	// must run in that same user's scope (see streamFn).
+	const owner = scopeGlobal[SCOPE_KEY]?.key();
 	const nativeId = nativeSubscriptionId(spec.provider);
 	const registeredModel = spec.provider === "chatgpt" ? chatGPTModel(spec.id) : nativeId ? nativeSubscriptionModel(spec.provider, spec.id) : models.getModel(spec.provider, spec.id);
 	const custom = providerSource?.isCustom(spec.provider) ?? false;
@@ -325,6 +328,13 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
 		// = off on pi-ai's scale). Built-ins keep the factory clamp; custom
 		// requests re-resolve thinking against their current metadata below.
 		streamFn: (requestModel, context, options) => {
+			// Defense in depth (security review 2026-12-08): lookups below (custom
+			// endpoint, settings, debug logs) read the CURRENT scope. If a request
+			// ever runs in another user's scope, refuse before anything is sent.
+			const scope = scopeGlobal[SCOPE_KEY];
+			if (scope && scope.key() !== owner) {
+				return lazyStream(requestModel, async () => { throw new Error("This model request ran outside its own account and was stopped."); });
+			}
 			// Read the slot preference for every operation, not just engine creation.
 			// Unset adds NOTHING: native defaults/env and explicit caller options survive.
 			const retention = cacheRetention?.();

@@ -13,6 +13,7 @@ import * as path from "node:path";
 import { execFileSync } from "node:child_process";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
+import { hostedWorkerConcurrencyProblems } from "../src/server/tenant.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const TSX_LOADER = pathToFileURL(path.join(REPO_ROOT, "node_modules", "tsx", "dist", "loader.mjs")).href;
@@ -347,5 +348,49 @@ describe("hosted mode", () => {
 		assert.equal(result.hasCustomFetch, true);
 		assert.match(result.modelCall, /private or local address/, "model calls must not reach loopback");
 		assert.equal(result.hits, 0, "the local server never received a request");
+	});
+
+	it("caps background model requests server-wide; no user's setting changes the shared cap", () => {
+		const run = (extraEnv: Record<string, string> = {}) => hosted(fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-")), `
+			const { stores } = await import(${mod("src", "server", "stores.ts")});
+			const admission = await import(${mod("src", "agent", "worker-request-admission.ts")});
+			const pool = () => globalThis[Symbol.for("lh.worker-request-admission.pool.v1")].limit;
+			const before = pool();
+			tenant.runAsTenant(tenant.tenantFor(config.SHARED_DATA_ROOT, "alice"), () => {
+				stores.settingsStore.writeSettings({ agent: { workerRequestConcurrency: 1 } });
+				admission.refreshWorkerRequestAdmission();
+			});
+			console.log(JSON.stringify({ before, afterUserSetting: pool(), problems: tenant.hostedWorkerConcurrencyProblems() }));
+		`, extraEnv);
+		assert.deepEqual(run(), { before: 8, afterUserSetting: 8, problems: [] });
+		assert.deepEqual(run({ STUDY_WORKER_CONCURRENCY: "3" }), { before: 3, afterUserSetting: 3, problems: [] });
+		for (const bad of ["0", "-2", "1.5", "lots"]) {
+			assert.equal(hostedWorkerConcurrencyProblems({ STUDY_WORKER_CONCURRENCY: bad } as unknown as NodeJS.ProcessEnv).length, 1, bad);
+		}
+	});
+
+	it("an engine built for one user refuses to send when called in another user's scope", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "study-hosted-"));
+		const result = hosted(dir, `
+			const keys = await import(${mod("src", "server", "keys.ts")});
+			const { piModels, piEngineForSpec } = await import(${mod("src", "agent", "models.ts")});
+			const alice = tenant.tenantFor(config.SHARED_DATA_ROOT, "alice");
+			const bob = tenant.tenantFor(config.SHARED_DATA_ROOT, "bob");
+			let fetches = 0;
+			globalThis.fetch = async () => { fetches++; throw new Error("network disabled in test"); };
+			tenant.runAsTenant(alice, () => keys.saveKey("OPENAI_API_KEY", "sk-alice-0123456789abcdefghijklmnop"));
+			const engine = tenant.runAsTenant(alice, () => {
+				const id = piModels().getProvider("openai").getModels()[0].id;
+				return piEngineForSpec({ provider: "openai", id });
+			});
+			const send = (who) => tenant.runAsTenant(who, () => engine.streamFn(engine.model, { messages: [] }, {}).result());
+			const asBob = await send(bob);
+			const bobFetches = fetches;
+			const asAlice = await send(alice);
+			console.log(JSON.stringify({ bob: [asBob.stopReason, asBob.errorMessage], bobFetches, aliceRefused: /outside its own account/.test(asAlice.errorMessage ?? "") }));
+		`) as { bob: [string, string]; bobFetches: number; aliceRefused: boolean };
+		assert.deepEqual(result.bob, ["error", "This model request ran outside its own account and was stopped."]);
+		assert.equal(result.bobFetches, 0, "nothing was sent for bob with alice's engine");
+		assert.equal(result.aliceRefused, false, "the owner's own calls are not blocked");
 	});
 });
