@@ -86,7 +86,7 @@ const SETUP = `
 	const aliceData = seed(alice, "alice");
 	const bobData = seed(bob, "bob");
 	// Open Dynamic Client Registration: the fallback path real MCP clients use.
-	const registered = await auth.api.registerOAuthClient({ body: { client_name: "Test Client", redirect_uris: ["https://client.example.com/callback"], token_endpoint_auth_method: "none" } });
+	const registered = await auth.api.registerOAuthClient({ body: { client_name: "Test Client", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"], token_endpoint_auth_method: "none" } });
 	const CLIENT = registered.client_id;
 	await ctx.adapter.create({ model: "oauthConsent", data: { clientId: CLIENT, userId: alice, scopes: ["study:read"], createdAt: new Date(), updatedAt: new Date() } });
 	// Shaped like the provider's access tokens: issuer = the authorization server (…/api/auth).
@@ -198,6 +198,7 @@ describe("hosted MCP server", () => {
 			const ownFile = await call(t, "read_file", { path: "alice-notes.md" });
 			const climb = await call(t, "read_file", { path: "../../" + bob + "/uploads/bob-notes.md" });
 			const absolute = await call(t, "read_file", { path: path.join(bobData.uploads, "bob-notes.md") });
+			const missing = await call(t, "read_file", { path: "nope.md" });
 			const resources = await rpc(t, "resources/list");
 			const templates = await rpc(t, "resources/templates/list");
 			const readOwn = await rpc(t, "resources/read", { uri: "study://lesson/" + aliceData.chat });
@@ -208,7 +209,8 @@ describe("hosted MCP server", () => {
 				aliceChat: aliceData.chat, bobChat: bobData.chat,
 				lessons: lessons.text, ownLesson: ownLesson.text, bobLesson: [bobLesson.isError, bobLesson.text], bobPlan: bobPlan.isError,
 				topics: topics.text, bobTopic: bobTopic.isError, search: search.text, files: files.text, ownFile: ownFile.text,
-				climb: [climb.isError, climb.text], absolute: [absolute.isError, absolute.text],
+				climb: [climb.isError, climb.text], absolute: [absolute.isError, absolute.text], missing: [missing.isError, missing.text],
+				leaks: [climb.text, absolute.text, missing.text].some((m) => [config.SHARED_DATA_ROOT, fs.realpathSync.native(config.SHARED_DATA_ROOT), alice, bob].some((secret) => m.includes(secret))),
 				uris, templates: (templates.data?.result?.resourceTemplates ?? []).map((t) => t.uriTemplate),
 				readOwn: readOwn.data?.result?.contents?.[0]?.text ?? null, readBob: readBob.data?.error?.message ?? readBob.data?.result ?? null,
 				unchanged: JSON.stringify(before) === JSON.stringify(after),
@@ -231,6 +233,8 @@ describe("hosted MCP server", () => {
 		assert.equal((result.climb as [boolean, string])[0], true, "no climbing out of uploads/");
 		assert.doesNotMatch((result.climb as [boolean, string])[1], /bob notes/);
 		assert.equal((result.absolute as [boolean, string])[0], true, "no absolute paths");
+		assert.deepEqual(result.missing, [true, "No file at that path in your uploads. Call list_files for the paths."]);
+		assert.equal(result.leaks, false, "file errors never show server paths or user ids");
 		assert.doesNotMatch(result.uris as string, /bob/);
 		assert.match(result.uris as string, /study:\/\/lesson\/.* alice lesson/);
 		assert.match(result.uris as string, /study:\/\/topic\/.* alice lesson/);
@@ -311,6 +315,36 @@ describe("hosted MCP server", () => {
 			connectedName: "Claude",
 			afterDisconnect: [true, 401],
 		});
+	});
+
+	it("open registration accepts only Claude's callbacks and localhost; others are refused", () => {
+		const result = hosted(`
+			const { hostedAuth } = await import(${mod("src", "server", "hosted-auth.ts")});
+			const auth = await hostedAuth();
+			const register = async (redirect_uris, extra = {}) => {
+				const res = await auth.handler(new Request("http://localhost:3000/api/auth/oauth2/register", { method: "POST", headers: { "content-type": "application/json" },
+					body: JSON.stringify({ client_name: "Claude", client_uri: "https://claude.ai", redirect_uris, token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], ...extra }) }));
+				const body = await res.json().catch(() => ({}));
+				return [res.status, body.error ?? null];
+			};
+			console.log(JSON.stringify({
+				evil: await register(["https://evil.example/cb"]),
+				mixed: await register(["https://claude.ai/api/mcp/auth_callback", "https://evil.example/cb"]),
+				lookalike: await register(["http://localhost.evil.example/cb"]),
+				userinfo: await register(["http://user@127.0.0.1:5555/cb"]),
+				none: await register([]),
+				claude: await register(["https://claude.ai/api/mcp/auth_callback"]),
+				claudeCom: await register(["https://claude.com/api/mcp/auth_callback"]),
+				loopback: await register(["http://127.0.0.1:53111/callback"]),
+				localhost: await register(["http://localhost:8765/callback"]),
+			}));
+		`, MCP_ON) as Record<string, [number, string | null]>;
+		for (const refused of ["evil", "mixed", "lookalike", "userinfo", "none"]) {
+			assert.deepEqual(result[refused], [400, "invalid_redirect_uri"], refused);
+		}
+		for (const allowed of ["claude", "claudeCom", "loopback", "localhost"]) {
+			assert.equal(result[allowed]![0], 201, `${allowed}: ${JSON.stringify(result[allowed])}`);
+		}
 	});
 
 	it("never fetches a client metadata document from a private or loopback address", () => {

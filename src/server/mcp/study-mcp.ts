@@ -157,14 +157,31 @@ async function fileList(): Promise<string[]> {
 	return files.sort();
 }
 
+/** A file error whose message is safe to show the client. Every other error
+ *  (Node's, the path guard's) names server paths or the user's id, so it is
+ *  mapped to a fixed message (security review, 2026-12-08). */
+class FileReadError extends Error {}
+
+function safeFileError(error: unknown): FileReadError {
+	if (error instanceof FileReadError) return error;
+	const code = (error as NodeJS.ErrnoException | null)?.code;
+	if (code === "ENOENT" || code === "ENOTDIR") return new FileReadError("No file at that path in your uploads. Call list_files for the paths.");
+	if (error instanceof Error && error.message.startsWith("Access denied")) return new FileReadError("That path is outside your uploads.");
+	return new FileReadError("That file can't be read.");
+}
+
 async function fileText(relative: string): Promise<string> {
-	const { root, policy } = uploadsRoot();
-	if (path.isAbsolute(relative) || relative.startsWith("~")) throw new Error("Give a path inside your uploads, like notes/week1.md.");
-	const absolute = resolveSourcePath(path.join(root, relative), policy);
-	const stat = fs.statSync(/* turbopackIgnore: true */ absolute);
-	if (!stat.isFile()) throw new Error("That path is not a file.");
-	if (await isBinaryFile(absolute)) throw new Error("That file is not text, so it can't be read here.");
-	return fs.readFileSync(/* turbopackIgnore: true */ absolute, "utf8");
+	try {
+		const { root, policy } = uploadsRoot();
+		if (path.isAbsolute(relative) || relative.startsWith("~")) throw new FileReadError("Give a path inside your uploads, like notes/week1.md.");
+		const absolute = resolveSourcePath(path.join(root, relative), policy);
+		const stat = fs.statSync(/* turbopackIgnore: true */ absolute);
+		if (!stat.isFile()) throw new FileReadError("That path is not a file.");
+		if (await isBinaryFile(absolute)) throw new FileReadError("That file is not text, so it can't be read here.");
+		return fs.readFileSync(/* turbopackIgnore: true */ absolute, "utf8");
+	} catch (error) {
+		throw safeFileError(error);
+	}
 }
 
 // ─── The server ─────────────────────────────────────────────────────────────
@@ -247,7 +264,7 @@ export function studyMcpServer(tenant: Tenant): McpServer {
 		annotations: READ_ONLY,
 	}, as(async ({ path: relative }: { path: string }) => {
 		try { return text(await fileText(relative)); }
-		catch (error) { return failure(error instanceof Error ? error.message : "That file can't be read."); }
+		catch (error) { return failure(safeFileError(error).message); }
 	}));
 
 	// Resources: the same data, attachable as context by the user.
